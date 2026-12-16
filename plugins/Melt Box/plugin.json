@@ -1,0 +1,17 @@
+{
+  "name": "Melt Box",
+  "manufacturer": "Meltdown Empire",
+  "version": "1.0.0",
+  "format": "vst2",
+  "kind": "effect",
+  "uid": "MJLg",
+  "numInputs": 2,
+  "numOutputs": 2,
+  "category": "Effect",
+  "file32": "VST/melt-box-arm32.so",
+  "file64": "VST/melt-box-arm64.so",
+  "description": "Melt Box: live flip-sampler - grab the last bars of whatever plays through the track, auto-chop on the beat and flip it (swap, rolls, reverse, pitch, tape stop, stutter), with boombox/radio/phone speaker sounds.",
+  "author": "Meltdown Empire",
+  "url": "",
+  "license": "MIT"
+}
