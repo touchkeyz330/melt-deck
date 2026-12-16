@@ -13,6 +13,9 @@
 //           are cut from the input one whole period apart, so their waveforms line up, and laid
 //           down every period/ratio. Same grains on both channels, so stereo is kept.
 //   OUT:    Mix with dry, Output gain. "Pitch" shows the note being sung.
+// v1.1:     Humanize (held notes are pulled more gently), Flex Tune (only notes already near the
+//           target are corrected), Modern/Classic glide, Detune (reference A), Edit Notes (switch
+//           single notes off), and Note / Cents read-outs for the big note display.
 //
 // Latency: about two sung periods plus 1 ms (roughly 6-25 ms depending on the voice). Not
 // reported to the host because it follows the pitch.
@@ -24,13 +27,17 @@
 #include "dsp/smoother.h"
 
 #include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <string>
 
 using namespace mpc::dsp;
 
 class MeltTune : public mpc::Plugin
 {
 public:
-    enum Params { kOutput, kKey, kScale, kRetune, kAmount, kTranspose, kRange, kMix, kPitch, kNumParams };
+    enum Params { kOutput, kKey, kScale, kRetune, kAmount, kTranspose, kRange, kMix, kPitch,
+                  kHumanize, kFlex, kStyle, kDetune, kNoteOn0, kNoteDisplay = kNoteOn0 + 12, kCents, kNumParams };
 
     static mpc::PluginInfo makeInfo()
     {
@@ -38,7 +45,7 @@ public:
         i.name = "Melt-Tune";
         i.vendor = "Meltdown Empire";
         i.uniqueId = MPC_FOURCC('M', 's', 's', 'A');   // == "uid" in plugin.json
-        i.version = 1000;
+        i.version = 1100;
         i.isInstrument = false;
         i.numInputs = 2;
         i.numOutputs = 2;
@@ -59,6 +66,18 @@ public:
         Param pitch = floatParam("pitch", "Pitch", 0.0f, 127.0f, 0.0f, "", 2);   // display only
         pitch.automatable = false;
         addParam(pitch);
+        // ---- v1.1 (appended so older projects keep their settings) ----
+        addParam(floatParam("human",  "Humanize", 0.0f, 100.0f, 0.0f, "%", 0));    // long notes keep more of their natural movement
+        addParam(floatParam("flex",   "Flex Tune", 0.0f, 100.0f, 0.0f, "%", 0));   // only correct notes that are already close to the target
+        addParam(choiceParam("style", "Style", {"Modern", "Classic"}, 0));          // Classic: straight-line glides, the old-school stepped sound
+        addParam(floatParam("detune", "Detune", 415.0f, 466.0f, 440.0f, "Hz", 1)); // reference pitch for A
+        static const char* nn[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
+        for (int n = 0; n < 12; ++n)                                                // Edit Notes: switch single notes off
+            addParam(boolParam((std::string("n") + std::to_string(n)).c_str(), (std::string("Note ") + nn[n]).c_str(), true));
+        Param nd = floatParam("note", "Note", 0.0f, 12.0f, 0.0f, "", 0);            // display: the note being sung to
+        nd.automatable = false; addParam(nd);
+        Param cd = floatParam("cents", "Cents", -100.0f, 100.0f, 0.0f, "c", 0);     // display: how far off the singer is
+        cd.automatable = false; addParam(cd);
         if (numParams() != kNumParams) mpc::log("MeltTune: parameter count mismatch");
 
         auto program = [this](const char* name, std::initializer_list<std::pair<int, float>> o)
@@ -74,10 +93,19 @@ public:
         program("Hard Tune Minor", {{kRetune, 0}, {kScale, 2}, {kKey, 9}});
         program("Octave Down", {{kAmount, 0}, {kTranspose, -12}});
         program("Octave Up", {{kAmount, 0}, {kTranspose, 12}, {kRange, 2}});
+        program("Humanized Pop", {{kRetune, 20}, {kHumanize, 45}, {kFlex, 20}});
+        program("Flex Natural", {{kRetune, 35}, {kHumanize, 30}, {kFlex, 60}});
+        program("Classic Robot", {{kRetune, 0}, {kStyle, 1}});
     }
 
     bool formatValue(int index, float plain, std::string& out) override
     {
+        if (index == kNoteDisplay)
+        {
+            static const char* nm[] = {"--", "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
+            out = nm[mpc::clamp((int)std::lround(plain), 0, 12)];
+            return true;
+        }
         if (index != kPitch) return false;
         if (plain < 1.0f) { out = "--"; return true; }
         static const char* names[] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
@@ -114,7 +142,7 @@ public:
         for (auto& g : grains_) g = Grain();
         now_ = 4096; untilGrain_ = 0.0; lastCentre_ = 0.0;
         f0_ = 0.0f; hist_[0] = hist_[1] = hist_[2] = 0.0f; skipped_ = false;
-        voiced_ = false; targetNote_ = -1000; shift_ = 0.0f; ratio_ = 1.0f; ctl_ = 0;
+        voiced_ = false; targetNote_ = -1000; shift_ = 0.0f; ratio_ = 1.0f; ctl_ = 0; heldSec_ = 0.0f; noteAvg_ = 60.0f;
         level_ = 0.0f;
         mix_.snap(get(kMix) * 0.01f);
         out_.snap(dbToGain(get(kOutput)));
@@ -125,10 +153,21 @@ public:
         const int range = mpc::clamp(getInt(kRange), 0, 2);
         static const float fmin[] = { 60.0f, 80.0f, 150.0f }, fmax[] = { 500.0f, 900.0f, 1500.0f };
         const float retuneMs = get(kRetune);
-        const float retuneCoef = retuneMs <= 0.5f ? 1.0f : 1.0f - std::exp(-1000.0f * (float)kCtl / (retuneMs * (float)sr_));
         const float amount = get(kAmount) * 0.01f;
         const float transpose = (float)getInt(kTranspose);
         const int key = getInt(kKey), scale = getInt(kScale);
+        const float humanize = get(kHumanize) * 0.01f, flex = get(kFlex) * 0.01f;
+        const bool classic = getInt(kStyle) == 1;
+        ref_ = mpc::clamp(get(kDetune), 400.0f, 480.0f);
+        noteMask_ = 0;
+        for (int n = 0; n < 12; ++n) if (getBool(kNoteOn0 + n)) noteMask_ |= (uint16_t)(1u << n);
+        // Humanize: the longer a note is held, the slower it is pulled (up to +300 ms)
+        const float heldW = mpc::clamp((heldSec_ - 0.12f) / 0.4f, 0.0f, 1.0f);
+        const float effMs = retuneMs + humanize * heldW * 300.0f;
+        const float effCoef = effMs <= 0.5f ? 1.0f : 1.0f - std::exp(-1000.0f * (float)kCtl / (effMs * (float)sr_));
+        // Classic: a straight-line glide at (1 semitone per retune time), no look-ahead
+        const float classicStep = effMs <= 0.5f ? 100.0f : 1000.0f * (float)kCtl / (effMs * (float)sr_);
+        lead_ = classic ? 0.0f : kLead;
         mix_.setTarget(get(kMix) * 0.01f);
         out_.setTarget(dbToGain(get(kOutput)));
         const int nch = ctx.numOutputs < 2 ? ctx.numOutputs : 2;
@@ -147,15 +186,26 @@ public:
                 dec_[decPos_] = lp;
                 decPos_ = (decPos_ + 1) & (kDecBuf - 1);
                 level_ += 0.01f * (lp * lp - level_);
-                if (++hopCount_ >= kHop) { hopCount_ = 0; detect(fmin[range], fmax[range]); decide(key, scale); }
+                if (++hopCount_ >= kHop) { hopCount_ = 0; detect(fmin[range], fmax[range]); decide(key, scale); heldSec_ += hopSec_; }
             }
 
             // ---- control rate: move the correction toward its target ----
             if (ctl_ == 0)
             {
                 float want = transpose;
-                if (voiced_ && targetNote_ > -1000) want += amount * ((float)targetNote_ - sungNote_);
-                shift_ += retuneCoef * (want - shift_);
+                if (voiced_ && targetNote_ > -1000)
+                {
+                    const float dev = (float)targetNote_ - sungNote_;
+                    float w = 1.0f;
+                    if (flex > 0.0f)   // Flex Tune: notes far from the target are left as sung
+                    {
+                        const float thr = (1.0f - flex) * 0.6f + 0.05f;
+                        w = mpc::clamp(1.0f - (std::fabs(dev) - thr) / 0.25f, 0.0f, 1.0f);
+                    }
+                    want += amount * w * dev;
+                }
+                if (classic) shift_ += mpc::clamp(want - shift_, -classicStep, classicStep);
+                else shift_ += effCoef * (want - shift_);
                 ratio_ = semitonesToRatio(mpc::clamp(shift_, -24.0f, 24.0f));
             }
             ctl_ = (ctl_ + 1) % kCtl;
@@ -185,7 +235,13 @@ public:
             ctx.outputs[0][i] = sanitize((inL + (wl - inL) * mx) * g);
             if (nch > 1) ctx.outputs[1][i] = sanitize((inR + (wrr - inR) * mx) * g);
         }
-        if ((meter_++ & 15) == 0) set(kPitch, voiced_ ? mpc::clamp(sungNote_, 1.0f, 127.0f) : 0.0f);
+        if ((meter_++ & 15) == 0)
+        {
+            set(kPitch, voiced_ ? mpc::clamp(sungNote_, 1.0f, 127.0f) : 0.0f);
+            const bool show = voiced_ && targetNote_ > -1000;
+            set(kNoteDisplay, show ? (float)(((targetNote_ % 12) + 12) % 12 + 1) : 0.0f);
+            set(kCents, show ? mpc::clamp((sungNote_ - (float)targetNote_) * 100.0f, -100.0f, 100.0f) : 0.0f);
+        }
     }
 
 private:
@@ -273,7 +329,7 @@ private:
         }
         const float f = (float)dsr_ / t;
         // reject single octave slips: a reading far from both previous ones is ignored once
-        const float note = 69.0f + 12.0f * std::log2(f / 440.0f);
+        const float note = 69.0f + 12.0f * std::log2(f / ref_);
         if (voiced_ && std::fabs(note - noteHist_[0]) > 5.0f && std::fabs(note - noteHist_[1]) > 5.0f && !skipped_) { skipped_ = true; return; }
         skipped_ = false;
         noteHist_[1] = voiced_ ? noteHist_[0] : note;
@@ -288,7 +344,7 @@ private:
         // The detector looks ~20 ms into the past; project the sung pitch forward along its
         // current slope so fast movements (vibrato, scoops) are corrected in time.
         const float slope = (noteHist_[0] - noteHist_[1]) / hopSec_;          // semitones per second
-        sungNote_ = noteHist_[0] + mpc::clamp(slope * kLead, -1.0f, 1.0f);
+        sungNote_ = noteHist_[0] + mpc::clamp(slope * lead_, -1.0f, 1.0f);
         static const uint16_t masks[] = {
             0xFFF,                                              // chromatic
             (1<<0)|(1<<2)|(1<<4)|(1<<5)|(1<<7)|(1<<9)|(1<<11),  // major
@@ -300,14 +356,19 @@ private:
             (1<<0)|(1<<2)|(1<<3)|(1<<5)|(1<<7)|(1<<9)|(1<<10)   // dorian
         };
         const uint16_t mask = masks[mpc::clamp(scale, 0, 7)];
-        auto allowed = [&](int n) { return (mask >> (((n - key) % 12 + 12) % 12)) & 1; };
+        auto allowed = [&](int n) { return ((mask >> (((n - key) % 12 + 12) % 12)) & 1) && ((noteMask_ >> ((n % 12 + 12) % 12)) & 1); };
+        if (!(noteMask_ & 0xFFF)) { targetNote_ = -1000; return; }   // every note switched off: no correction
         int best = -1000; float bestD = 1e9f;
         const int c = (int)std::lround(sungNote_);
-        for (int n = c - 6; n <= c + 6; ++n)
+        for (int n = c - 12; n <= c + 12; ++n)
             if (allowed(n)) { const float d = std::fabs((float)n - sungNote_); if (d < bestD) { bestD = d; best = n; } }
         // hysteresis: keep the current note unless the new one is clearly closer
         if (targetNote_ > -1000 && allowed(targetNote_) && best != targetNote_)
             if (std::fabs((float)targetNote_ - sungNote_) < bestD + 0.15f) best = targetNote_;
+        // Humanize clock: how long the voice has stayed around the same pitch (vibrato and the
+        // odd flip between two notes do not restart it; a real new note does)
+        if (std::fabs(sungNote_ - noteAvg_) > 0.75f) { heldSec_ = 0.0f; noteAvg_ = sungNote_; }
+        else noteAvg_ += 0.08f * (sungNote_ - noteAvg_);
         targetNote_ = best;
     }
 
@@ -326,6 +387,8 @@ private:
     static constexpr float kLead = MELTTUNE_LEAD;   // seconds of look-ahead
     bool voiced_ = false;
     int targetNote_ = -1000;
+    float ref_ = 440.0f, lead_ = 0.015f, heldSec_ = 0.0f, noteAvg_ = 60.0f;
+    uint16_t noteMask_ = 0xFFF;
     float shift_ = 0.0f, ratio_ = 1.0f;
     int ctl_ = 0;
     unsigned meter_ = 0;

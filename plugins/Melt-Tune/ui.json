@@ -1,16 +1,62 @@
 {
   "pages": [
-    { "name": "TUNE",
+    {
+      "name": "TUNE",
       "controls": [
-        { "param": "Key",       "widget": "slider", "overlay": "menu" },
-        { "param": "Scale",     "widget": "slider", "overlay": "menu" },
-        { "param": "Retune",    "widget": "knob" },
-        { "param": "Amount",    "widget": "knob" },
-        { "param": "Pitch",     "widget": "slider" },
-        { "param": "Transpose", "widget": "knob", "polarity": "bipolar" },
-        { "param": "Voice",     "widget": "switch" },
-        { "param": "Mix",       "widget": "knob" },
-        { "param": "Output",    "widget": "knob", "polarity": "bipolar" }
-      ] }
+        {
+          "param": "Retune",
+          "widget": "knob"
+        },
+        {
+          "param": "Humanize",
+          "widget": "knob"
+        },
+        {
+          "param": "Flex Tune",
+          "widget": "knob"
+        },
+        {
+          "param": "Amount",
+          "widget": "knob"
+        },
+        {
+          "param": "Key",
+          "widget": "slider",
+          "overlay": "menu"
+        },
+        {
+          "param": "Scale",
+          "widget": "slider",
+          "overlay": "menu"
+        },
+        {
+          "param": "Voice",
+          "widget": "switch"
+        },
+        {
+          "param": "Style",
+          "widget": "switch"
+        },
+        {
+          "param": "Transpose",
+          "widget": "knob",
+          "polarity": "bipolar"
+        },
+        {
+          "param": "Mix",
+          "widget": "knob"
+        },
+        {
+          "param": "Output",
+          "widget": "knob",
+          "polarity": "bipolar"
+        },
+        {
+          "param": "Detune",
+          "widget": "knob",
+          "polarity": "bipolar"
+        }
+      ]
+    }
   ]
 }
