@@ -1,38 +1,37 @@
-// MeltBox.cpp - live flip-sampler with a speaker section, for the MPC, by Meltdown Empire.
+// MeltBox.cpp - your MPC as a Bluetooth speaker that samples what it plays, by Meltdown Empire.
 //
 // SPDX-License-Identifier: MIT
 //
-// Original design. Put it on any track with audio coming through (your input, an audio track, a
-// sample playing). It keeps the last ~30 s in memory all the time. Press GRAB and it takes the last
-// 1/2/4/8 bars (cut on the bar line when the MPC is playing), chops them into 8/16/32 slices, and FLIP
-// plays that loop back in time with the MPC while remixing it:
+// Original design. EXPERIMENTAL Bluetooth (see bt_receiver.h). An instrument plugin:
+//   SPEAKER  Pair your phone (PAIR), play music: it comes out of the MPC. Title/artist, play/pause,
+//            previous/next and the phone's volume are shown; BASS, TREBLE, MONO, LISTEN, OUTPUT.
+//            The song's BPM is detected live.
+//   GRAB     Takes the last 1/2/4/8/16 bars you heard, cut on the beat (downbeat to downbeat), and puts
+//            them on the pads, chopped per beat, 1/8 or 1/16 (up to 128 slices).
+//            Pads: A01 = C1 (MIDI 36) upward, one slice per note - set the MPC's Pad Perform to
+//            Chromatic starting at C1 to reach slices beyond bank A.
+//   KEYS     Plays one slice chromatically (C3 = original pitch).
+//   Per voice: PITCH, ATTACK, RELEASE, PAD MODE (one shot / gate), SAMPLER level. 16 voices.
 //
-//   FLIP        Amount (how many steps get changed), Swap (play another slice), Rolls (retrigger 2x/4x),
-//               Reverse.
-//   FLIP FX     Pitch (octave/fifth jumps, varispeed), Filter (that step goes muffled), Short (cut the
-//               step in half), Tape Stop (last step of a bar slows to a halt).
-//   FLIP RULES  Keep (every Nth step stays original so the groove holds), Swap From (same position in
-//               the beat / same bar / anywhere), Auto Flip (new pattern every N bars), Lock (freeze the
-//               pattern), Re-Flip (new pattern now). Grab Bars, Slices.
-//   PERFORM     Stutter (repeat the current slice at 1/4..1/32), DJ Filter (low-pass left, high-pass
-//               right), Duck (pump on every beat), Blend (flip vs. live input).
-//   SPEAKER     Off / Boombox / Pocket Radio / Cassette Deck / Phone / Car Trunk / Laptop, Spk Drive.
-//
-// Timing: follows the MPC's tempo and song position when it plays; free-runs at the MPC's tempo when
-// stopped. If the tempo changes after a grab, the loop is varispeeded (pitch follows), like a record.
-// Displays: Step and Slice (what's playing - drives the slice display), Grabbed (bars in memory).
-// Not possible as an MPC effect: playing slices from pads (effects get no MIDI) and writing a resampled
-// file (no file writing) - use the MPC's own resample/record for that.
-// Memory: ~43 s recording ring + 31 s loop (about 28 MB at 48 kHz). CPU: low.
+// Threads: the Bluetooth thread (BlueZ + SBC decode) and a worker (BPM + grab) never touch the audio
+// thread's state except through lock-free rings/atomics. The audio thread never blocks or allocates.
+// Latency: none reported (Bluetooth itself adds ~150 ms of buffering on the way in).
 
 #include "mpc_plugin.h"
 #include "dsp/math.h"
 #include "dsp/biquad.h"
-#include "speaker.h"
+
+#include "beat.h"
+#include "bt_receiver.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
+#include <mutex>
+#include <string>
+#include <thread>
 #include <vector>
 
 using namespace mpc::dsp;
@@ -42,11 +41,9 @@ class MeltBox : public mpc::Plugin
 public:
     enum Params
     {
-        kOutput = 0, kFlip, kGrab, kBars, kSlices,
-        kAmount, kSwap, kRolls, kReverse, kPitch, kFilter, kShort, kTapeStop,
-        kKeep, kSwapFrom, kAuto, kLock, kReflip,
-        kStutter, kDJ, kDuck, kSpeaker, kSpkDrive, kBlend,
-        kStepDisp, kSliceDisp, kGrabbed, kNumParams
+        kOutput = 0, kListen, kPair, kPlay, kPrev, kNext, kBass, kTreble, kMono,
+        kGrab, kBars, kChop, kStartBeat, kBpmFix, kPadMode, kKeys, kKeySlice, kPitch, kAttack, kRelease, kSampVol,
+        kStatus, kTitle, kArtist, kPhoneVol, kBpm, kSlices, kNumParams
     };
 
     static mpc::PluginInfo makeInfo()
@@ -54,10 +51,10 @@ public:
         mpc::PluginInfo i;
         i.name = "Melt Box";
         i.vendor = "Meltdown Empire";
-        i.uniqueId = MPC_FOURCC('M', 'J', 'L', 'g');   // == "uid" in plugin.json
-        i.version = 1000;
-        i.isInstrument = false;
-        i.numInputs = 2;
+        i.uniqueId = MPC_FOURCC('M', 'b', 'B', 'x');   // == "uid" in plugin.json
+        i.version = 2000;
+        i.isInstrument = true;
+        i.numInputs = 0;
         i.numOutputs = 2;
         return i;
     }
@@ -65,33 +62,37 @@ public:
     MeltBox() : mpc::Plugin(makeInfo())
     {
         using namespace mpc;
-        addParam(floatParam("out", "Output", -24.0f, 12.0f, 0.0f, "dB", 1));   // master level (param 0: harmless)
-        addParam(boolParam("flip", "Flip", true));
-        addParam(boolParam("grab", "Grab", false));                              // every press grabs
-        addParam(choiceParam("bars", "Grab Bars", {"1 Bar", "2 Bars", "4 Bars", "8 Bars"}, 1));
-        addParam(choiceParam("slices", "Slices", {"8", "16", "32"}, 1));
-        addParam(floatParam("amount", "Amount", 0.0f, 100.0f, 50.0f, "%", 0));
-        addParam(floatParam("swap", "Swap", 0.0f, 100.0f, 50.0f, "%", 0));
-        addParam(floatParam("rolls", "Rolls", 0.0f, 100.0f, 40.0f, "%", 0));
-        addParam(floatParam("rev", "Reverse", 0.0f, 100.0f, 30.0f, "%", 0));
-        addParam(floatParam("pitch", "Pitch", 0.0f, 100.0f, 25.0f, "%", 0));
-        addParam(floatParam("filt", "Filter", 0.0f, 100.0f, 20.0f, "%", 0));
-        addParam(floatParam("short", "Short", 0.0f, 100.0f, 15.0f, "%", 0));
-        addParam(floatParam("tstop", "Tape Stop", 0.0f, 100.0f, 20.0f, "%", 0));
-        addParam(choiceParam("keep", "Keep", {"Off", "1 in 2", "1 in 4", "1 in 8", "1 in 16"}, 3));
-        addParam(choiceParam("from", "Swap From", {"Same Beat", "Same Bar", "Anywhere"}, 0));
-        addParam(choiceParam("auto", "Auto Flip", {"Off", "1 Bar", "2 Bars", "4 Bars", "8 Bars"}, 3));
-        addParam(boolParam("lock", "Lock", false));
-        addParam(boolParam("reflip", "Re-Flip", false));                         // every press = new pattern
-        addParam(choiceParam("stut", "Stutter", {"Off", "1/4", "1/8", "1/16", "1/32"}, 0));
-        addParam(floatParam("dj", "DJ Filter", -100.0f, 100.0f, 0.0f, "", 0));
-        addParam(floatParam("duck", "Duck", 0.0f, 100.0f, 0.0f, "%", 0));
-        addParam(choiceParam("spk", "Speaker", {"Off", "Boombox", "Pocket Radio", "Cassette Deck", "Phone", "Car Trunk", "Laptop"}, 0));
-        addParam(floatParam("sdrive", "Spk Drive", 0.0f, 100.0f, 30.0f, "%", 0));
-        addParam(floatParam("blend", "Blend", 0.0f, 100.0f, 100.0f, "%", 0));
-        Param sd = floatParam("step", "Step", 0.0f, 32.0f, 0.0f, "", 0);     sd.automatable = false; addParam(sd);
-        Param sl = floatParam("slice", "Slice", 0.0f, 32.0f, 0.0f, "", 0);   sl.automatable = false; addParam(sl);
-        Param gb = floatParam("grabbed", "Grabbed", 0.0f, 8.0f, 0.0f, "", 0); gb.automatable = false; addParam(gb);
+        addParam(floatParam("out", "Output", -24.0f, 12.0f, 0.0f, "dB", 1));       // master level (param 0: harmless)
+        addParam(boolParam("listen", "Listen", true));                              // hear the phone through the MPC
+        addParam(boolParam("pair", "Pair", false));                                 // every press: 3 minutes of pairing
+        addParam(boolParam("play", "Play/Pause", false));                           // every press = command
+        addParam(boolParam("prev", "Previous", false));
+        addParam(boolParam("next", "Next", false));
+        addParam(floatParam("bass", "Bass", -12.0f, 12.0f, 0.0f, "dB", 1));
+        addParam(floatParam("treble", "Treble", -12.0f, 12.0f, 0.0f, "dB", 1));
+        addParam(boolParam("mono", "Mono", false));
+        addParam(boolParam("grab", "Grab", false));                                 // every press grabs
+        addParam(choiceParam("bars", "Grab Bars", {"1 Bar", "2 Bars", "4 Bars", "8 Bars", "16 Bars"}, 1));
+        addParam(choiceParam("chop", "Chop", {"Beats", "1/8", "1/16"}, 1));
+        addParam(choiceParam("start", "Start Beat", {"Auto", "+1 Beat", "+2 Beats", "+3 Beats"}, 0));   // rotate which beat is pad A01
+        addParam(choiceParam("bpmfix", "BPM Fix", {"Auto", "x2", "/2"}, 0));                         // for double/half-time reads
+        addParam(choiceParam("padmode", "Pad Mode", {"One Shot", "Gate"}, 0));
+        addParam(boolParam("keys", "Keys", false));
+        addParam(intParam("keyslice", "Key Slice", 1, 128, 1));
+        addParam(floatParam("pitch", "Pitch", -24.0f, 24.0f, 0.0f, "st", 1));
+        addParam(floatParam("atk", "Attack", 0.0f, 200.0f, 1.0f, "ms", 0));
+        addParam(floatParam("rel", "Release", 5.0f, 2000.0f, 40.0f, "ms", 0));
+        addParam(floatParam("svol", "Sampler", -24.0f, 12.0f, 0.0f, "dB", 1));
+        const char* disp[6] = {"Status", "Title", "Artist", "Phone Vol", "Song BPM", "Slices"};
+        const float mx[6] = {(float)meltbox::BtReceiver::kNumStatus, 100000.0f, 100000.0f, 128.0f, 300.0f, 128.0f};
+        for (int k = 0; k < 6; ++k)
+        {
+            Param p = floatParam(disp[k] == std::string("Status") ? "status" : disp[k] == std::string("Title") ? "title" :
+                                 disp[k] == std::string("Artist") ? "artist" : disp[k] == std::string("Phone Vol") ? "phonevol" :
+                                 disp[k] == std::string("Song BPM") ? "bpm" : "slices", disp[k], 0.0f, mx[k], 0.0f, "", 0);
+            p.automatable = false;
+            addParam(p);
+        }
         if (numParams() != kNumParams) mpc::log("MeltBox: parameter count mismatch");
 
         auto program = [this](const char* name, std::initializer_list<std::pair<int, float>> o)
@@ -101,323 +102,347 @@ public:
             for (const auto& p : o) v[(size_t)p.first] = p.second;
             addProgram(name, std::move(v));
         };
-        program("Just Vibe", {});
-        program("Subtle Flip", {{kAmount, 25}, {kRolls, 20}, {kPitch, 0}, {kTapeStop, 10}, {kKeep, 2}});
-        program("Chop Shop", {{kAmount, 75}, {kSwap, 70}, {kRolls, 50}, {kReverse, 35}, {kSwapFrom, 2}, {kAuto, 2}});
-        program("Dusty Boombox", {{kSpeaker, 1}, {kSpkDrive, 45}, {kAmount, 40}, {kTapeStop, 30}});
-        program("Radio Flip", {{kSpeaker, 2}, {kAmount, 60}, {kFilter, 35}});
-        program("Glitch Rolls", {{kAmount, 70}, {kRolls, 80}, {kShort, 40}, {kSlices, 2}, {kSwapFrom, 1}});
-        program("Pitch Games", {{kAmount, 55}, {kPitch, 70}, {kReverse, 20}});
-        program("Phone Loop", {{kSpeaker, 4}, {kAmount, 45}, {kDuck, 30}});
+        program("Speaker + Chops", {});
+        program("Beat Chops (1/16)", {{kChop, 2}, {kBars, 1}});
+        program("Loop Grab (4 bars, beats)", {{kChop, 0}, {kBars, 2}});
+        program("Keys Mode", {{kKeys, 1}, {kPadMode, 1}, {kRelease, 300}});
+        program("Warm Speaker", {{kBass, 4}, {kTreble, -2}});
+    }
+
+    ~MeltBox() override
+    {
+        quitWorker_ = true;
+        if (worker_.joinable()) worker_.join();
+        rx_.stop();
+    }
+
+    // value text for the display parameters (UI thread)
+    bool formatValue(int index, float plain, std::string& out) override
+    {
+        char b[32];
+        switch (index)
+        {
+            case kStatus: out = rx_.statusText(); return true;
+            case kTitle: { const std::string t = rx_.title(); out = t.empty() ? std::string("-") : t; return true; }
+            case kArtist: { const std::string a = rx_.artist(); out = a.empty() ? std::string("-") : a; return true; }
+            case kPhoneVol: { const int v = rx_.phoneVolume(); if (v < 0) out = "-"; else { std::snprintf(b, sizeof(b), "%d%%", (v * 100 + 63) / 127); out = b; } return true; }
+            case kBpm: if (plain < 1.0f) out = "--"; else { std::snprintf(b, sizeof(b), "%.1f", plain); out = b; } return true;
+            case kSlices: if (plain < 0.5f) out = "empty"; else { std::snprintf(b, sizeof(b), "%d", (int)std::lround(plain)); out = b; } return true;
+            default: return false;
+        }
     }
 
     void prepare(double sampleRate, int) override
     {
-        sr_ = (float)sampleRate;
-        capFrames_ = (int)std::ceil(31.0 * sampleRate);
-        ringFrames_ = capFrames_ + (int)std::ceil(12.0 * sampleRate);
-        for (int c = 0; c < 2; ++c) { ring_[c].assign((size_t)ringFrames_, 0.0f); loop_[c].assign((size_t)capFrames_, 0.0f); }
-        spk_.prepare(sr_);
-        xf_ = std::max(16.0f, 0.0025f * sr_);
-        for (int c = 0; c < 2; ++c) stepLP_[c].setCoeffs(BiquadCoeffs::lowpass(sampleRate, 750.0f, 0.9f));
-        mixK_ = 1.0f - std::exp(-1.0f / (0.004f * sr_));
-        djLast_ = 1.0e9f;
+        std::lock_guard<std::mutex> l(bufMx_);      // the worker is not touching the buffers while we resize
+        sr_ = sampleRate;
+        histLen_ = (size_t)std::ceil(64.0 * sampleRate);
+        sampCap_ = (size_t)std::ceil(48.0 * sampleRate);
+        hist_.assign(histLen_ * 2, 0);
+        for (int b = 0; b < 2; ++b) samp_[b].assign(sampCap_ * 2, 0);
+        histW_.store(0);
+        for (int c = 0; c < 2; ++c) { bass_[c].reset(); treb_[c].reset(); }
+        lastBass_ = lastTreb_ = 1e9f;
+        releaseAll(true);
+        rx_.start();
+        if (!worker_.joinable()) { quitWorker_ = false; worker_ = std::thread([this] { work(); }); }
         reset();
     }
 
     void reset() override
     {
-        for (int c = 0; c < 2; ++c) { std::fill(ring_[c].begin(), ring_[c].end(), 0.0f); stepLP_[c].reset(); dj_[c].reset(); }
-        wpos_ = 0; recorded_ = 0; hasLoop_ = false; loopLen_ = 0; copied_ = 0;
-        curStep_ = -1; curBar_ = -1; freeBeat_ = 0.0; pendingReroll_ = false; stutterOn_ = false;
-        lpMix_ = 0.0f; outGain_ = -1.0f; firstBlock_ = true;
-        spk_.reset();
-        for (int s = 0; s < 32; ++s) pat_[s] = Step{s, false, 1, 0, false, false, false};
+        rsPos_ = 0.0; prebuffer_ = true; lastGen_ = rx_.streamGeneration(); ratioAdj_ = 1.0;
+        outGain_ = -1.0f; firstBlock_ = true;
+        releaseAll(true);
     }
 
     void process(mpc::ProcessContext& ctx) override
     {
         const int nf = ctx.numFrames;
-        const mpc::Transport& tr = ctx.transport;
-        const double bpm = (tr.valid && tr.tempoValid && tr.bpm > 20.0) ? tr.bpm : 90.0;
-        const double barBeats = std::max(1.0, (double)tr.timeSigNumerator * 4.0 / (double)std::max(1, tr.timeSigDenominator));
-        const bool sync = tr.valid && tr.playing && tr.ppqValid;
+        float* outL = ctx.outputs[0];
+        float* outR = ctx.numOutputs > 1 ? ctx.outputs[1] : nullptr;
 
-        // --- triggers: every change of the Grab / Re-Flip buttons is a press
-        const bool grabV = get(kGrab) > 0.5f, reflipV = get(kReflip) > 0.5f;
-        if (firstBlock_) { lastGrab_ = grabV; lastReflip_ = reflipV; firstBlock_ = false; }
-        if (grabV != lastGrab_) { lastGrab_ = grabV; doGrab(tr, bpm, barBeats); }
-        if (reflipV != lastReflip_) { lastReflip_ = reflipV; pendingReroll_ = true; }
+        // ---- buttons: every change is a press
+        const bool pairV = get(kPair) > 0.5f, playV = get(kPlay) > 0.5f, prevV = get(kPrev) > 0.5f, nextV = get(kNext) > 0.5f, grabV = get(kGrab) > 0.5f;
+        if (firstBlock_) { lPair_ = pairV; lPlay_ = playV; lPrev_ = prevV; lNext_ = nextV; lGrab_ = grabV; firstBlock_ = false; }
+        if (pairV != lPair_) { lPair_ = pairV; rx_.pair(); }
+        if (playV != lPlay_) { lPlay_ = playV; rx_.playPause(); }
+        if (prevV != lPrev_) { lPrev_ = prevV; rx_.previous(); }
+        if (nextV != lNext_) { lNext_ = nextV; rx_.next(); }
+        if (grabV != lGrab_) { lGrab_ = grabV; grabAt_.store(histW_.load(std::memory_order_relaxed)); grabReq_.store(true); }
 
-        // --- settings for this block
-        const bool flip = get(kFlip) > 0.5f && hasLoop_;
-        const int slices = 8 << std::min(2, std::max(0, (int)std::lround(get(kSlices))));
-        if (slices != slices_) { slices_ = slices; pendingReroll_ = true; }
-        static const int kAutoBars[5] = {0, 1, 2, 4, 8};
-        const int autoN = kAutoBars[std::min(4, std::max(0, (int)std::lround(get(kAuto))))];
-        const bool lock = get(kLock) > 0.5f;
-        static const double kStutBeats[5] = {0.0, 1.0, 0.5, 0.25, 0.125};
-        const double stutBeats = kStutBeats[std::min(4, std::max(0, (int)std::lround(get(kStutter))))];
-        const float duck = get(kDuck) * 0.01f;
-        const float blend = get(kBlend) * 0.01f;
-        const int spkModel = (int)std::lround(get(kSpeaker));
-        if (spkModel > 0) spk_.set(spkModel - 1, get(kSpkDrive) * 0.01f);
-        updateDJ(get(kDJ));
+        // ---- new sample set from the worker?
+        const int pub = published_.load(std::memory_order_acquire);
+        if (pub != active_) { releaseAll(true); active_ = pub; activeAck_.store(pub, std::memory_order_release); }
+
+        // ---- per-block settings
+        const bool listen = get(kListen) > 0.5f, mono = get(kMono) > 0.5f;
+        updateEq(get(kBass), get(kTreble));
         const float target = dbToGain(get(kOutput));
         if (outGain_ < 0.0f) outGain_ = target;
         const float oStep = (target - outGain_) / (float)std::max(1, nf);
+        const float sampVol = dbToGain(get(kSampVol));
+        const bool gate = get(kPadMode) > 0.5f, keys = get(kKeys) > 0.5f;
+        const int keySlice = std::max(0, (int)std::lround(get(kKeySlice)) - 1);
+        const double pitch = get(kPitch);
+        const int startBeat = std::max(0, std::min(3, (int)std::lround(get(kStartBeat))));
+        const float atkS = std::max(0.0005f, get(kAttack) * 0.001f), relS = std::max(0.005f, get(kRelease) * 0.001f);
+        const float atkInc = 1.0f / (atkS * (float)sr_), relMul = std::exp(-5.0f / (relS * (float)sr_));
 
-        // --- copy the grabbed region out of the ring (amortised: 8x real time)
-        if (hasLoop_ && copied_ < loopLen_)
+        // ---- Bluetooth stream: (re)buffer, then resample with gentle drift control
+        const uint32_t gen = rx_.streamGeneration();
+        if (gen != lastGen_) { lastGen_ = gen; prebuffer_ = true; rsPos_ = 0.0; }
+        const double srcRate = (double)rx_.sourceRate();
+        const size_t targetFill = (size_t)(0.12 * srcRate);
+        size_t avail = rx_.available();
+        if (prebuffer_ && avail >= targetFill) prebuffer_ = false;
+        if (!prebuffer_ && avail < 4) prebuffer_ = true;
+        if (!prebuffer_)
         {
-            const int n = std::min(loopLen_ - copied_, 8 * nf + 2048);
-            for (int c = 0; c < 2; ++c)
-                for (int k = 0; k < n; ++k)
-                {
-                    int ri = loopRingStart_ + copied_ + k; if (ri >= ringFrames_) ri -= ringFrames_;
-                    loop_[c][(size_t)(copied_ + k)] = ring_[c][(size_t)ri];
-                }
-            copied_ += n;
+            const double err = ((double)avail - (double)targetFill) / (double)targetFill;
+            ratioAdj_ += (1.0 + 0.004 * std::max(-1.0, std::min(1.0, err)) - ratioAdj_) * 0.02;
         }
+        const double step = srcRate / sr_ * ratioAdj_;
 
-        const double bps = bpm / 60.0 / (double)sr_;                 // beats per sample
-        double beat = sync ? tr.ppqPos : freeBeat_;
-        const double srcPerBeat = hasLoop_ ? (double)loopLen_ / loopBeats_ : 1.0;   // loop frames per beat (grab tempo)
-
-        float* out[2] = {ctx.outputs[0], ctx.numOutputs > 1 ? ctx.outputs[1] : nullptr};
-        const float* in[2] = {ctx.numInputs > 0 ? ctx.inputs[0] : nullptr, ctx.numInputs > 1 ? ctx.inputs[1] : nullptr};
-        if (!in[1]) in[1] = in[0];
-
-        for (int i = 0; i < nf; ++i, beat += bps)
+        const mpc::MidiEvent* ev = ctx.midi;
+        int evi = 0;
+        const Sample& S = sampleSet_[active_];
+        for (int i = 0; i < nf; ++i)
         {
-            const float xl = in[0] ? in[0][i] : 0.0f, xr = in[1] ? in[1][i] : xl;
-            // always recording
-            ring_[0][(size_t)wpos_] = xl; ring_[1][(size_t)wpos_] = xr;
-            if (++wpos_ >= ringFrames_) wpos_ = 0;
-            if (recorded_ < ringFrames_) ++recorded_;
-
-            float yl = xl, yr = xr;
-            if (flip)
+            while (evi < ctx.numMidiEvents && ev[evi].sampleOffset <= i) { midi(ev[evi], S, gate, keys, keySlice, pitch, startBeat); ++evi; }
+            // speaker
+            float bl = 0.0f, br = 0.0f;
+            if (!prebuffer_)
             {
-                // where are we in the loop?
-                double lb = std::fmod(beat, loopBeats_); if (lb < 0.0) lb += loopBeats_;
-                const double stepBeats = loopBeats_ / (double)slices_;
-                const int step = std::min(slices_ - 1, (int)(lb / stepBeats));
-                const long long bar = (long long)std::floor(beat / barBeats);
-                if (bar != curBar_)
+                const size_t ip = (size_t)rsPos_;
+                if (ip + 3 < rx_.available())
                 {
-                    const bool autoTime = autoN > 0 && curBar_ >= 0 && (bar % autoN) == 0;
-                    curBar_ = bar;
-                    if (!lock && autoTime) pendingReroll_ = true;
+                    const float t = (float)(rsPos_ - (double)ip);
+                    float l0, r0, l1, r1, l2, r2, l3, r3;
+                    rx_.peek(ip, l0, r0); rx_.peek(ip + 1, l1, r1); rx_.peek(ip + 2, l2, r2); rx_.peek(ip + 3, l3, r3);
+                    bl = hermite(l0, l1, l2, l3, t); br = hermite(r0, r1, r2, r3, t);
+                    rsPos_ += step;
+                    const size_t used = (size_t)rsPos_;
+                    if (used > 0) { rx_.consume(used); rsPos_ -= (double)used; }
                 }
-                if (step != curStep_)
-                {
-                    if (pendingReroll_) { if (!lock) reroll(); pendingReroll_ = false; }
-                    curStep_ = step;
-                }
-                // stutter: hold the step that was playing when it was switched on
-                if (stutBeats > 0.0 && !stutterOn_) { stutterOn_ = true; stutStep_ = curStep_; stutStartBeat_ = beat; }
-                if (stutBeats <= 0.0) stutterOn_ = false;
-
-                const int ps = stutterOn_ ? stutStep_ : curStep_;
-                const Step& S = pat_[ps];
-                const double sliceLen = (double)loopLen_ / (double)slices_;
-                const double stepSrc = stepBeats * srcPerBeat;         // source frames in one step at grab tempo
-                double t;                                              // source frames since the (segment) start
-                double segLen;
-                float env = 1.0f;
-                if (stutterOn_)
-                {
-                    segLen = stutBeats * srcPerBeat;
-                    t = std::fmod((beat - stutStartBeat_) * srcPerBeat, segLen);
-                }
-                else
-                {
-                    t = (lb - (double)step * stepBeats) * srcPerBeat;
-                    segLen = stepSrc;
-                    if (S.shortCut) env *= (float)std::min(1.0, std::max(0.0, (0.5 * stepSrc - t) / xf_));   // cut at half, with a fade
-                    if (S.tapeStop) t = t - t * t / (2.0 * stepSrc);                                         // rate falls to 0 at the end
-                    if (S.roll > 1) { segLen = stepSrc / (double)S.roll; t = std::fmod(t, segLen); }
-                }
-                // declick: fades at the edges of every segment that doesn't join seamlessly to its neighbours
-                const bool plain = !stutterOn_ && isPlain(ps) && isPlain((ps + slices_ - 1) % slices_) && isPlain((ps + 1) % slices_);
-                if (!plain) env *= std::min(1.0f, std::max(0.0f, (float)std::min(t, segLen - t) / xf_));
-                double rt = t * semisRatio(S.semis);
-                rt = std::fmod(rt, sliceLen);
-                if (S.reverse) rt = std::max(0.0, sliceLen - 1.0 - rt);
-                float fl, fr;
-                readLoop((double)S.src * sliceLen + rt, fl, fr);
-                fl *= env; fr *= env;
-                // per-step muffled filter (smoothly blended)
-                const float lpT = (!stutterOn_ && S.filter) ? 1.0f : 0.0f;
-                lpMix_ += (lpT - lpMix_) * mixK_;
-                const float ll = stepLP_[0].process(fl), lr = stepLP_[1].process(fr);
-                fl += (ll - fl) * lpMix_; fr += (lr - fr) * lpMix_;
-                yl = fl * blend + xl * (1.0f - blend);
-                yr = fr * blend + xr * (1.0f - blend);
-                lastSrc_ = S.src;
+                else prebuffer_ = true;
             }
-            else
+            // history (what you heard, before tone controls) for GRAB
+            const size_t w = histW_.load(std::memory_order_relaxed);
+            const size_t hi = (w % histLen_) * 2;
+            hist_[hi] = toI16(bl); hist_[hi + 1] = toI16(br);
+            histW_.store(w + 1, std::memory_order_release);
+            // tone
+            float sl = bass_[0].process(bl), sr = bass_[1].process(br);
+            sl = treb_[0].process(sl); sr = treb_[1].process(sr);
+            if (mono) { const float m = 0.5f * (sl + sr); sl = sr = m; }
+            if (!listen) { sl = sr = 0.0f; }
+            // sampler voices
+            float vl = 0.0f, vr = 0.0f;
+            for (Voice& v : voices_)
             {
-                curStep_ = -1; stutterOn_ = false;
+                if (!v.on) continue;
+                const double p = v.pos;
+                if (p >= v.end - 1.0) { v.on = false; continue; }
+                const size_t i0 = (size_t)p; const float fr = (float)(p - (double)i0);
+                const int16_t* d = samp_[S.buf].data();
+                const float a0 = d[i0 * 2] * kI16, a1 = d[i0 * 2 + 2] * kI16, b0 = d[i0 * 2 + 1] * kI16, b1 = d[i0 * 2 + 3] * kI16;
+                // envelope: attack ramp, release, plus a 3 ms fade before the slice ends
+                if (v.releasing) { v.env *= relMul; if (v.env < 1.0e-4f) { v.on = false; continue; } }
+                else if (v.env < 1.0f) v.env = std::min(1.0f, v.env + atkInc);
+                const float tail = (float)std::min(1.0, (v.end - p) / (0.003 * sr_));
+                const float g = v.env * v.vel * tail;
+                vl += (a0 + (a1 - a0) * fr) * g; vr += (b0 + (b1 - b0) * fr) * g;
+                v.pos += v.rate;
             }
-            // perform: DJ filter, duck, speaker
-            if (djOn_) { yl = dj_[0].process(yl); yr = dj_[1].process(yr); }
-            if (duck > 0.0f)
-            {
-                const double ph = beat - std::floor(beat);
-                const float u = (float)std::min(1.0, ph / 0.45);
-                const float g = 1.0f - duck * (1.0f - u * u * (3.0f - 2.0f * u));
-                yl *= g; yr *= g;
-            }
-            if (spkModel > 0) spk_.process(yl, yr);
             outGain_ += oStep;
-            out[0][i] = sanitize(yl * outGain_);
-            if (out[1]) out[1][i] = sanitize(yr * outGain_);
+            const float yl = (sl + vl * sampVol) * outGain_, yr = (sr + vr * sampVol) * outGain_;
+            outL[i] = sanitize(yl);
+            if (outR) outR[i] = sanitize(yr);
         }
+        while (evi < ctx.numMidiEvents) { midi(ev[evi], S, gate, keys, keySlice, pitch, startBeat); ++evi; }
         outGain_ = target;
-        if (!sync) freeBeat_ = std::fmod(beat, 4096.0);
-        const bool showing = flip && curStep_ >= 0;
-        set(kStepDisp, showing ? (float)((stutterOn_ ? stutStep_ : curStep_) + 1) : 0.0f);
-        set(kSliceDisp, showing ? (float)(lastSrc_ + 1) : 0.0f);
-        set(kGrabbed, hasLoop_ ? (float)grabBars_ : 0.0f);
+
+        // ---- displays (the text itself comes from formatValue)
+        set(kStatus, (float)rx_.status());
+        const uint32_t mv = rx_.metaVersion() % 100000u;
+        set(kTitle, (float)mv); set(kArtist, (float)mv);
+        set(kPhoneVol, (float)std::max(0, rx_.phoneVolume()));
+        set(kBpm, (float)liveBpm_.load());
+        set(kSlices, (float)S.count);
     }
 
 private:
-    struct Step { int src; bool reverse; int roll; int semis; bool filter; bool shortCut; bool tapeStop; };
-
-    static float semisRatio(int s)
+    static constexpr float kI16 = 1.0f / 32768.0f;
+    static int16_t toI16(float v) { v = std::max(-1.0f, std::min(1.0f, v)); return (int16_t)std::lround(v * 32767.0f); }
+    static float hermite(float y0, float y1, float y2, float y3, float t)
     {
-        switch (s)
-        {
-            case -12: return 0.5f; case -7: return 0.66742f; case -5: return 0.74915f;
-            case 5: return 1.33484f; case 7: return 1.49831f; case 12: return 2.0f; default: return 1.0f;
-        }
+        const float c1 = 0.5f * (y2 - y0), c2 = y0 - 2.5f * y1 + 2.0f * y2 - 0.5f * y3, c3 = 0.5f * (y3 - y0) + 1.5f * (y1 - y2);
+        return ((c3 * t + c2) * t + c1) * t + y1;
     }
 
-    uint32_t rnd() { rng_ ^= rng_ << 13; rng_ ^= rng_ >> 17; rng_ ^= rng_ << 5; return rng_; }
-    float rnd01() { return (float)(rnd() >> 8) * (1.0f / 16777216.0f); }
-
-    bool isPlain(int s) const
+    struct Sample
     {
-        const Step& a = pat_[s];
-        return a.src == s && !a.reverse && a.roll == 1 && a.semis == 0 && !a.tapeStop && !a.shortCut;
-    }
+        int buf = 0;                 // which samp_ buffer
+        int count = 0;               // slices
+        int perBeat = 1;             // slices per beat
+        double start[129] = {0};     // slice boundaries (frames), count+1 entries
+    };
+    struct Voice { bool on = false, releasing = false, gate = false; int note = -1; double pos = 0, end = 0, rate = 1; float env = 0, vel = 1; };
 
-    void reroll()
+    void midi(const mpc::MidiEvent& e, const Sample& S, bool gate, bool keys, int keySlice, double pitch, int startBeat)
     {
-        const float amount = get(kAmount) * 0.01f, pSwap = get(kSwap) * 0.01f, pRoll = get(kRolls) * 0.01f;
-        const float pRev = get(kReverse) * 0.01f, pPitch = get(kPitch) * 0.01f, pFilt = get(kFilter) * 0.01f;
-        const float pShort = get(kShort) * 0.01f, pStop = get(kTapeStop) * 0.01f;
-        static const int kKeepN[5] = {0, 2, 4, 8, 16};
-        const int keep = kKeepN[std::min(4, std::max(0, (int)std::lround(get(kKeep))))];
-        const int from = std::min(2, std::max(0, (int)std::lround(get(kSwapFrom))));
-        const int n = slices_;
-        const double stepsPerBeatD = (double)n / loopBeats_;
-        const int perBeat = std::max(1, (int)std::lround(stepsPerBeatD));
-        const int perBar = std::min(n, std::max(1, (int)std::lround(stepsPerBeatD * barBeatsAtGrab_)));
-        static const int kSemis[6] = {-12, 12, -12, 7, -5, 5};
-        for (int s = 0; s < 32; ++s) pat_[s] = Step{s, false, 1, 0, false, false, false};
-        for (int s = 0; s < n; ++s)
+        if (e.isNoteOn())
         {
-            Step& S = pat_[s];
-            if (keep > 0 && (s % std::min(keep, n)) == 0) continue;     // anchors keep the groove
-            if (rnd01() >= amount) continue;
-            if (rnd01() < pSwap)
+            if (S.count <= 0) return;
+            const int note = e.data[1];
+            int slice; double semis = pitch;
+            if (keys) { slice = std::min(keySlice, S.count - 1); semis += note - 60; }
+            else
             {
-                int cand;
-                if (from == 0)        // same position inside a beat, any beat
-                {
-                    const int beats = std::max(1, n / perBeat);
-                    cand = (int)(rnd() % (uint32_t)beats) * perBeat + (s % perBeat);
-                }
-                else if (from == 1)   // anywhere in the same bar
-                    cand = (s / perBar) * perBar + (int)(rnd() % (uint32_t)perBar);
-                else
-                    cand = (int)(rnd() % (uint32_t)n);
-                S.src = std::min(n - 1, std::max(0, cand));
+                slice = note - 36;
+                if (slice < 0 || slice >= S.count) return;
+                slice = (slice + startBeat * S.perBeat) % S.count;     // Start Beat rotates the pads
             }
-            if (rnd01() < pRoll) S.roll = rnd01() < 0.6f ? 2 : 4;
-            if (rnd01() < pRev) S.reverse = true;
-            if (rnd01() < pPitch) S.semis = kSemis[rnd() % 6u];
-            if (rnd01() < pFilt) S.filter = true;
-            if (rnd01() < pShort) S.shortCut = true;
-            const bool lastOfBar = ((s + 1) % perBar) == 0;
-            if (lastOfBar && rnd01() < pStop) { S.tapeStop = true; S.roll = 1; S.shortCut = false; }
+            // same pad again: let the old voice go quickly
+            for (Voice& v : voices_) if (v.on && v.note == note && !v.releasing) v.releasing = true;
+            Voice* best = nullptr;
+            for (Voice& v : voices_) if (!v.on) { best = &v; break; }
+            if (!best) { best = &voices_[0]; for (Voice& v : voices_) if (v.env < best->env) best = &v; }
+            Voice& v = *best;
+            v.on = true; v.releasing = false; v.note = note; v.env = 0.0f;
+            v.vel = std::pow((float)e.data[2] / 127.0f, 1.2f);
+            v.pos = S.start[slice]; v.end = S.start[slice + 1];
+            v.rate = std::pow(2.0, semis / 12.0) * sampleRate_[active_] / sr_;
+            v.gate = gate;
         }
-    }
-
-    void doGrab(const mpc::Transport& tr, double bpm, double barBeats)
-    {
-        static const int kBarsN[4] = {1, 2, 4, 8};
-        int bars = kBarsN[std::min(3, std::max(0, (int)std::lround(get(kBars))))];
-        const double spb = 60.0 / bpm * (double)sr_;               // samples per beat
-        // fit what's possible: the 31 s loop memory, and what has actually been recorded so far
-        while (bars > 1 && bars * barBeats * spb > (double)std::min(capFrames_, recorded_)) bars /= 2;
-        const int len = std::min(capFrames_, (int)std::lround(bars * barBeats * spb));
-        // end on the last bar line if the MPC is playing, else "now"
-        int back = 0;
-        if (tr.valid && tr.playing && tr.ppqValid)
+        else if (e.isNoteOff())
         {
-            double into = std::fmod(tr.ppqPos - tr.barStartPpq, barBeats);
-            if (!(into >= 0.0 && into < barBeats)) into = std::fmod(tr.ppqPos, barBeats);
-            if (into < 0.0) into += barBeats;
-            back = (int)std::lround(into * spb);
+            for (Voice& v : voices_) if (v.on && v.note == e.data[1] && v.gate) v.releasing = true;
         }
-        if (len < 64) return;
-        if (back + len > recorded_) { if (len > recorded_) return; back = recorded_ - len; }
-        int end = wpos_ - back; while (end < 0) end += ringFrames_;
-        int start = end - len; while (start < 0) start += ringFrames_;
-        loopRingStart_ = start; loopLen_ = len; copied_ = 0;
-        loopBeats_ = bars * barBeats; barBeatsAtGrab_ = barBeats; grabBars_ = bars;
-        hasLoop_ = true;
-        rng_ ^= ((uint32_t)wpos_ * 2654435761u) | 1u;
-        if (rng_ == 0) rng_ = 0x2545F491u;
-        reroll(); pendingReroll_ = false; curStep_ = -1;
     }
 
-    void readLoop(double pos, float& l, float& r) const
+    void releaseAll(bool hard) { for (Voice& v : voices_) { if (hard) v.on = false; else v.releasing = true; } }
+
+    void updateEq(float bass, float treble)
     {
-        if (pos >= (double)loopLen_ || pos < 0.0) { pos = std::fmod(pos, (double)loopLen_); if (pos < 0.0) pos += (double)loopLen_; }
-        const int i0 = std::min(loopLen_ - 1, (int)pos);
-        const float fr = (float)(pos - (double)i0);
-        const int i1 = i0 + 1 < loopLen_ ? i0 + 1 : 0;
-        const float a0 = at(0, i0), b0 = at(1, i0);
-        l = a0 + (at(0, i1) - a0) * fr;
-        r = b0 + (at(1, i1) - b0) * fr;
+        if (bass == lastBass_ && treble == lastTreb_) return;
+        lastBass_ = bass; lastTreb_ = treble;
+        for (int c = 0; c < 2; ++c)
+        {
+            bass_[c].setCoeffs(BiquadCoeffs::lowShelf(sr_, 110.0f, 0.7071f, bass));
+            treb_[c].setCoeffs(BiquadCoeffs::highShelf(sr_, std::min(7500.0f, 0.4f * (float)sr_), 0.7071f, treble));
+        }
     }
 
-    float at(int c, int idx) const
+    // ---- worker thread: live BPM every ~2 s, and grabs ----
+    void work()
     {
-        if (idx < copied_) return loop_[c][(size_t)idx];
-        int ri = loopRingStart_ + idx; if (ri >= ringFrames_) ri -= ringFrames_;
-        return ring_[c][(size_t)ri];
+        std::vector<float> mono;
+        meltbox::BeatFinder bf;
+        long long ticks = 0;
+        while (!quitWorker_)
+        {
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+            ++ticks;
+            std::lock_guard<std::mutex> l(bufMx_);
+            if (hist_.empty()) continue;
+            if (grabReq_.exchange(false)) doGrab(bf, mono);
+            else if (ticks % 40 == 0 && rx_.status() == meltbox::BtReceiver::kPlaying)
+            {
+                const size_t end = histW_.load(std::memory_order_acquire);
+                const size_t len = (size_t)(12.0 * sr_);
+                if (end < len) continue;
+                monoOf(end - len, len, mono);
+                const meltbox::BeatInfo bi = bf.analyse(mono.data(), len, sr_);
+                const int fix = (int)std::lround(get(kBpmFix));
+                if (bi.ok && bi.confidence > 1.2f) liveBpm_.store((float)(bi.bpm * (fix == 1 ? 2.0 : fix == 2 ? 0.5 : 1.0)));
+            }
+        }
     }
 
-    void updateDJ(float v)
+    void monoOf(size_t from, size_t len, std::vector<float>& mono) const
     {
-        if (std::fabs(v - djLast_) < 0.25f) return;
-        djLast_ = v;
-        djOn_ = std::fabs(v) > 2.0f;
-        if (!djOn_) return;
-        const double sr = sr_;
-        const BiquadCoeffs c = v < 0.0f ? BiquadCoeffs::lowpass(sr, std::min(0.45f * sr_, 20000.0f * std::pow(0.01f, -v / 100.0f)), 0.9f)
-                                        : BiquadCoeffs::highpass(sr, std::min(0.45f * sr_, 20.0f * std::pow(200.0f, v / 100.0f)), 0.9f);
-        dj_[0].setCoeffs(c); dj_[1].setCoeffs(c);
+        mono.resize(len);
+        for (size_t k = 0; k < len; ++k) { const size_t i = ((from + k) % histLen_) * 2; mono[k] = (hist_[i] + hist_[i + 1]) * (0.5f * kI16); }
     }
 
-    float sr_ = 44100.0f, xf_ = 110.0f, mixK_ = 0.01f, lpMix_ = 0.0f, outGain_ = -1.0f, djLast_ = 1.0e9f;
-    int capFrames_ = 0, ringFrames_ = 0, wpos_ = 0, recorded_ = 0;
-    int loopRingStart_ = 0, loopLen_ = 0, copied_ = 0, grabBars_ = 0, slices_ = 16;
-    double loopBeats_ = 8.0, barBeatsAtGrab_ = 4.0, freeBeat_ = 0.0, stutStartBeat_ = 0.0;
-    bool hasLoop_ = false, pendingReroll_ = false, stutterOn_ = false, lastGrab_ = false, lastReflip_ = false, firstBlock_ = true, djOn_ = false;
-    int curStep_ = -1, stutStep_ = 0, lastSrc_ = 0;
-    long long curBar_ = -1;
-    uint32_t rng_ = 0x2545F491u;
-    Step pat_[32];
-    std::vector<float> ring_[2], loop_[2];
-    Biquad stepLP_[2], dj_[2];
-    meltbox::Speaker spk_;
+    void doGrab(meltbox::BeatFinder& bf, std::vector<float>& mono)
+    {
+        const size_t at = grabAt_.load();
+        static const int kBarsN[5] = {1, 2, 4, 8, 16};
+        int bars = kBarsN[std::min(4, std::max(0, (int)std::lround(get(kBars))))];
+        static const int kPer[3] = {1, 2, 4};
+        const int perBeat = kPer[std::min(2, std::max(0, (int)std::lround(get(kChop))))];
+        // analyse the last ~16 s before the press
+        const size_t alen = std::min(at, (size_t)(16.0 * sr_));
+        if (alen < (size_t)(3.0 * sr_)) return;
+        monoOf(at - alen, alen, mono);
+        meltbox::BeatInfo bi = bf.analyse(mono.data(), alen, sr_);
+        double beatLen, endPos;
+        const int fix = (int)std::lround(get(kBpmFix));
+        if (bi.ok && fix == 1) { bi.bpm *= 2.0; bi.beatLen *= 0.5; bi.barPhase = 0; }
+        if (bi.ok && fix == 2) { bi.bpm *= 0.5; bi.beatLen *= 2.0; }
+        if (bi.ok)
+        {
+            beatLen = bi.beatLen;
+            const double downbeat = (double)(at - alen) + bi.lastBeat - bi.barPhase * beatLen;   // the most recent "one"
+            endPos = downbeat;
+            liveBpm_.store((float)bi.bpm);
+        }
+        else { beatLen = sr_ * 0.5; endPos = (double)at; }    // no beat found: 120 BPM grid ending now
+        // fit: buffer size, what was recorded, max 128 slices
+        while (bars > 1 && (bars * 4 * beatLen > (double)sampCap_ - 8 || bars * 4 * beatLen > endPos || bars * 4 * perBeat > 128)) bars /= 2;
+        const double len = bars * 4 * beatLen;
+        if (len > endPos || len >= (double)sampCap_ - 8) return;
+        const double startPos = endPos - len;
+        // write the buffer the audio thread is not playing (wait until it has picked up the previous grab)
+        for (int t = 0; t < 100 && activeAck_.load(std::memory_order_acquire) != published_.load(std::memory_order_acquire); ++t)
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        if (activeAck_.load() != published_.load()) return;
+        const int target = 1 - published_.load();
+        Sample& S = sampleSet_[target];
+        S.buf = target;
+        const size_t n = (size_t)std::ceil(len) + 2;
+        const size_t s0 = (size_t)std::floor(startPos);
+        int16_t* d = samp_[target].data();
+        for (size_t k = 0; k < n; ++k) { const size_t i = ((s0 + k) % histLen_) * 2; d[k * 2] = hist_[i]; d[k * 2 + 1] = hist_[i + 1]; }
+        const int count = bars * 4 * perBeat;
+        const double sl = len / count, off = startPos - (double)s0;
+        for (int k = 0; k <= count; ++k) S.start[k] = off + sl * k;
+        S.count = count;
+        S.perBeat = perBeat;
+        sampleRate_[target] = sr_;
+        published_.store(target, std::memory_order_release);
+    }
+
+    double sr_ = 44100.0;
+    meltbox::BtReceiver rx_;
+    // resampler
+    double rsPos_ = 0.0, ratioAdj_ = 1.0;
+    bool prebuffer_ = true;
+    uint32_t lastGen_ = 0;
+    // tone
+    Biquad bass_[2], treb_[2];
+    float lastBass_ = 1e9f, lastTreb_ = 1e9f, outGain_ = -1.0f;
+    // buttons
+    bool firstBlock_ = true, lPair_ = false, lPlay_ = false, lPrev_ = false, lNext_ = false, lGrab_ = false;
+    // history + samples
+    std::vector<int16_t> hist_, samp_[2];
+    size_t histLen_ = 0, sampCap_ = 0;
+    std::atomic<size_t> histW_{0}, grabAt_{0};
+    std::atomic<bool> grabReq_{false};
+    Sample sampleSet_[2];
+    double sampleRate_[2] = {44100.0, 44100.0};
+    std::atomic<int> published_{0};
+    int active_ = 0;
+    std::atomic<int> activeAck_{0};
+    Voice voices_[16];
+    // worker
+    std::thread worker_;
+    std::atomic<bool> quitWorker_{false};
+    std::mutex bufMx_;
+    std::atomic<float> liveBpm_{0.0f};
 };
 
 MPC_PLUGIN_ENTRY(MeltBox)

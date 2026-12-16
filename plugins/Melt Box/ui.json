@@ -1,12 +1,13 @@
 {
   "pages": [
-    {"name": "FLIP", "controls": [
-      {"param": "Flip", "widget": "switch"}, {"param": "Grab", "widget": "switch"}, {"param": "Re-Flip", "widget": "switch"}, {"param": "Lock", "widget": "switch"},
-      {"param": "Amount", "widget": "knob"}, {"param": "Swap", "widget": "knob"}, {"param": "Rolls", "widget": "knob"}, {"param": "Reverse", "widget": "knob"},
-      {"param": "Pitch", "widget": "knob"}, {"param": "Filter", "widget": "knob"}, {"param": "Short", "widget": "knob"}, {"param": "Tape Stop", "widget": "knob"},
-      {"param": "Keep", "widget": "knob"}, {"param": "Swap From", "widget": "knob"}, {"param": "Auto Flip", "widget": "knob"}, {"param": "Grab Bars", "widget": "knob"}]},
-    {"name": "PERFORM", "controls": [
-      {"param": "Stutter", "widget": "knob"}, {"param": "DJ Filter", "widget": "knob", "polarity": "bipolar"}, {"param": "Duck", "widget": "knob"}, {"param": "Slices", "widget": "knob"},
-      {"param": "Speaker", "widget": "knob"}, {"param": "Spk Drive", "widget": "knob"}, {"param": "Blend", "widget": "knob"}, {"param": "Output", "widget": "knob", "polarity": "bipolar"}]}
+    {"name": "SPEAKER", "controls": [
+      {"param": "Pair", "widget": "switch"}, {"param": "Play/Pause", "widget": "switch"}, {"param": "Previous", "widget": "switch"}, {"param": "Next", "widget": "switch"},
+      {"param": "Listen", "widget": "switch"}, {"param": "Mono", "widget": "switch"}, {"param": "Bass", "widget": "knob", "polarity": "bipolar"},
+      {"param": "Treble", "widget": "knob", "polarity": "bipolar"}, {"param": "Output", "widget": "knob", "polarity": "bipolar"}]},
+    {"name": "SAMPLER", "controls": [
+      {"param": "Grab", "widget": "switch"}, {"param": "Grab Bars", "widget": "knob"}, {"param": "Chop", "widget": "knob"}, {"param": "Start Beat", "widget": "knob"},
+      {"param": "BPM Fix", "widget": "knob"}, {"param": "Pad Mode", "widget": "knob"}, {"param": "Pitch", "widget": "knob", "polarity": "bipolar"},
+      {"param": "Attack", "widget": "knob"}, {"param": "Release", "widget": "knob"}, {"param": "Keys", "widget": "switch"}, {"param": "Key Slice", "widget": "knob"},
+      {"param": "Sampler", "widget": "knob", "polarity": "bipolar"}]}
   ]
 }
