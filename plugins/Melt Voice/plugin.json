@@ -1,0 +1,17 @@
+{
+  "name": "Melt Voice",
+  "manufacturer": "Meltdown Empire",
+  "version": "1.0.0",
+  "format": "vst2",
+  "kind": "effect",
+  "uid": "MEOh",
+  "numInputs": 2,
+  "numOutputs": 2,
+  "category": "Restoration",
+  "file32": "VST/melt-voice-arm32.so",
+  "file64": "VST/melt-voice-arm64.so",
+  "description": "Melt Voice: low-latency voice isolator - keeps the voice, pushes back steady and changing background noise. Broad/Speech/Singing, voice aura display.",
+  "author": "Meltdown Empire",
+  "url": "",
+  "license": "MIT"
+}

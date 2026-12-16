@@ -1,0 +1,14 @@
+{
+  "pages": [
+    {
+      "name": "VOICE",
+      "controls": [
+        {"param": "Isolate", "widget": "knob"},
+        {"param": "Voice Type", "widget": "switch"},
+        {"param": "Analysis", "widget": "switch"},
+        {"param": "Width", "widget": "knob"},
+        {"param": "Output", "widget": "knob", "polarity": "bipolar"}
+      ]
+    }
+  ]
+}
