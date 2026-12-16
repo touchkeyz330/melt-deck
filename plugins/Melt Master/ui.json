@@ -1,0 +1,60 @@
+{
+  "pages": [
+    {
+      "name": "MASTER",
+      "controls": [
+        {
+          "param": "Attack",
+          "widget": "knob"
+        },
+        {
+          "param": "Release",
+          "widget": "knob"
+        },
+        {
+          "param": "Ratio",
+          "widget": "knob"
+        },
+        {
+          "param": "Threshold",
+          "widget": "knob"
+        },
+        {
+          "param": "Enhance",
+          "widget": "knob",
+          "polarity": "bipolar"
+        },
+        {
+          "param": "Detail",
+          "widget": "knob",
+          "polarity": "bipolar"
+        },
+        {
+          "param": "Gain",
+          "widget": "knob"
+        },
+        {
+          "param": "Impact",
+          "widget": "knob"
+        },
+        {
+          "param": "Ceiling",
+          "widget": "knob"
+        },
+        {
+          "param": "Dither",
+          "widget": "switch"
+        },
+        {
+          "param": "Match Loud",
+          "widget": "switch"
+        },
+        {
+          "param": "Out Trim",
+          "widget": "knob",
+          "polarity": "bipolar"
+        }
+      ]
+    }
+  ]
+}

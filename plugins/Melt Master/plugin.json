@@ -1,0 +1,17 @@
+{
+  "name": "Melt Master",
+  "manufacturer": "Meltdown Empire",
+  "version": "1.0.0",
+  "format": "vst2",
+  "kind": "effect",
+  "uid": "MgXn",
+  "numInputs": 2,
+  "numOutputs": 2,
+  "category": "Dynamics",
+  "file32": "VST/melt-master-arm32.so",
+  "file64": "VST/melt-master-arm64.so",
+  "description": "Melt Master: two-stage mastering - glue compressor, transient Enhance/Detail, Impact, true-peak limiter, dither, VU meters.",
+  "author": "Meltdown Empire",
+  "url": "",
+  "license": "MIT"
+}
