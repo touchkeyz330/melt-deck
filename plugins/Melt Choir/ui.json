@@ -1,0 +1,43 @@
+{
+  "pages": [
+    {
+      "name": "CHOIR",
+      "controls": [
+        {
+          "param": "Vibrato",
+          "widget": "knob"
+        },
+        {
+          "param": "Pitch",
+          "widget": "knob"
+        },
+        {
+          "param": "Timing",
+          "widget": "knob"
+        },
+        {
+          "param": "Stereo Spread",
+          "widget": "knob"
+        },
+        {
+          "param": "Choir Size",
+          "widget": "slider",
+          "overlay": "menu"
+        },
+        {
+          "param": "Mix",
+          "widget": "knob"
+        },
+        {
+          "param": "Low Cut",
+          "widget": "knob"
+        },
+        {
+          "param": "Output",
+          "widget": "knob",
+          "polarity": "bipolar"
+        }
+      ]
+    }
+  ]
+}

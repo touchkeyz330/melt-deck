@@ -1,0 +1,17 @@
+{
+  "name": "Melt Choir",
+  "manufacturer": "Meltdown Empire",
+  "version": "1.0.0",
+  "format": "vst2",
+  "kind": "effect",
+  "uid": "M9fk",
+  "numInputs": 2,
+  "numOutputs": 2,
+  "category": "Modulation",
+  "file32": "VST/melt-choir-arm32.so",
+  "file64": "VST/melt-choir-arm64.so",
+  "description": "Melt Choir: turns one voice into a choir of 2 to 32 voices, with vibrato, pitch and timing variation and stereo spread.",
+  "author": "Meltdown Empire",
+  "url": "",
+  "license": "MIT"
+}
