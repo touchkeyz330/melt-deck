@@ -1,0 +1,17 @@
+{
+  "name": "Melt Dry",
+  "manufacturer": "Meltdown Empire",
+  "version": "1.0.0",
+  "format": "vst2",
+  "kind": "effect",
+  "uid": "MeLj",
+  "numInputs": 2,
+  "numOutputs": 2,
+  "category": "Restoration",
+  "file32": "VST/melt-dry-arm32.so",
+  "file64": "VST/melt-dry-arm64.so",
+  "description": "Melt Dry: one-knob de-reverb - removes room echo from vocals, speech and instruments. Singing/Speech/Instrument modes, room size, live mist display.",
+  "author": "Meltdown Empire",
+  "url": "",
+  "license": "MIT"
+}

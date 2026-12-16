@@ -1,0 +1,16 @@
+{
+  "pages": [
+    {
+      "name": "DRY",
+      "controls": [
+        {"param": "Dry", "widget": "knob"},
+        {"param": "Room Size", "widget": "knob"},
+        {"param": "Smooth", "widget": "knob"},
+        {"param": "Mix", "widget": "knob"},
+        {"param": "Mode", "widget": "switch"},
+        {"param": "Analysis", "widget": "switch"},
+        {"param": "Output", "widget": "knob", "polarity": "bipolar"}
+      ]
+    }
+  ]
+}
