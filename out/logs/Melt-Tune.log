@@ -4,25 +4,25 @@ Using zig 0.17.1 (from --zig)
 
 [1/7] Native build (for host_sim and testing on this computer)
   [native] compiling 1 source file -> build/native/melt-tune.so
-  [native] ok (2.5 MB, 1.6s)
+  [native] ok (2.6 MB, 2.2s)
 
 [2/7] Parameter dump (host_sim) -> build/params.json
   host_sim dump -> build/params.json
 
 [3/7] arm32 build (MPC Live/X/One (32-bit))
   [arm32] compiling 1 source file -> build/Meltdown Empire - VST - Melt-Tune/VST/melt-tune-arm32.so
-  [arm32] ok (202 KB, 1.3s)
+  [arm32] ok (210 KB, 1.8s)
 
 [4/7] arm64 build (MPC Live II/One+/Key 61/X SE/3 (64-bit))
   [arm64] compiling 1 source file -> build/Meltdown Empire - VST - Melt-Tune/VST/melt-tune-arm64.so
-  [arm64] ok (249 KB, 1.5s)
+  [arm64] ok (257 KB, 2.0s)
 
 [5/7] Assemble output folder: build/Meltdown Empire - VST - Melt-Tune/
   copied plugin.json
   copying hand-written skins/ -> Plugin Skins/ (gen_ui.py not run)
 
 [6/7] version.xml
-  version 1.0.0.0, uiversion 0.1.0.0
+  version 1.1.0.0, uiversion 0.1.0.0
 
 [7/7] Validate
 Validating /home/runner/work/melt-deck/melt-deck/plugins/Melt-Tune/build/Meltdown Empire - VST - Melt-Tune
@@ -42,12 +42,51 @@ OK     manufacturer matches the binary (Meltdown Empire)
 OK     kind matches the binary (effect)
 OK     numInputs matches the binary (2)
 OK     numOutputs matches the binary (2)
-OK     TUI.json: all parameter handles are within 0..8
-OK     TUI.json: image bg_01.jpg present
-OK     TUI.json: image knob_bi.png present
-OK     TUI.json: image knob_uni.png present
-OK     TUI.json: image seg3_off.png present
-OK     TUI.json: image seg3_on.png present
+OK     TUI.json: all parameter handles are within 0..26
+OK     TUI.json: image bg.jpg present
+OK     TUI.json: image cents_meter.png present
+OK     TUI.json: image knob_amt.png present
+OK     TUI.json: image knob_flex.png present
+OK     TUI.json: image knob_human.png present
+OK     TUI.json: image knob_retune.png present
+OK     TUI.json: image knob_s_bi.png present
+OK     TUI.json: image knob_s_uni.png present
+OK     TUI.json: image logo.png present
+OK     TUI.json: image nat_A_off.png present
+OK     TUI.json: image nat_A_on.png present
+OK     TUI.json: image nat_B_off.png present
+OK     TUI.json: image nat_B_on.png present
+OK     TUI.json: image nat_C_off.png present
+OK     TUI.json: image nat_C_on.png present
+OK     TUI.json: image nat_D_off.png present
+OK     TUI.json: image nat_D_on.png present
+OK     TUI.json: image nat_E_off.png present
+OK     TUI.json: image nat_E_on.png present
+OK     TUI.json: image nat_F_off.png present
+OK     TUI.json: image nat_F_on.png present
+OK     TUI.json: image nat_G_off.png present
+OK     TUI.json: image nat_G_on.png present
+OK     TUI.json: image note_display.png present
+OK     TUI.json: image sh_10_off.png present
+OK     TUI.json: image sh_10_on.png present
+OK     TUI.json: image sh_1_off.png present
+OK     TUI.json: image sh_1_on.png present
+OK     TUI.json: image sh_3_off.png present
+OK     TUI.json: image sh_3_on.png present
+OK     TUI.json: image sh_6_off.png present
+OK     TUI.json: image sh_6_on.png present
+OK     TUI.json: image sh_8_off.png present
+OK     TUI.json: image sh_8_on.png present
+OK     TUI.json: image style0_off.png present
+OK     TUI.json: image style0_on.png present
+OK     TUI.json: image style1_off.png present
+OK     TUI.json: image style1_on.png present
+OK     TUI.json: image voice0_off.png present
+OK     TUI.json: image voice0_on.png present
+OK     TUI.json: image voice1_off.png present
+OK     TUI.json: image voice1_on.png present
+OK     TUI.json: image voice2_off.png present
+OK     TUI.json: image voice2_on.png present
 OK     TUI.json: 1 tab
 OK     Q-Links.json: 1 tab map, all values in range
 OK     version.xml uiversion 0.1.0.0
@@ -56,25 +95,56 @@ OK     version.xml uiversion 0.1.0.0
 ========================================================================
 Build finished: Meltdown Empire - VST - Melt-Tune
   Output folder: /home/runner/work/melt-deck/melt-deck/plugins/Melt-Tune/build/Meltdown Empire - VST - Melt-Tune
-    plugin.json                              502 B
+    plugin.json                              517 B
     version.xml                              152 B
     Plugin Skins/Q-Links.json                1 KB
-    Plugin Skins/TUI.json                    64 KB
-    Plugin Skins/bg_01.jpg                   139 KB
-    Plugin Skins/fader_h_bi.png              342 KB
-    Plugin Skins/fader_h_uni.png             330 KB
-    Plugin Skins/knob_bi.png                 753 KB
-    Plugin Skins/knob_uni.png                755 KB
-    Plugin Skins/seg2_off.png                942 B
-    Plugin Skins/seg2_on.png                 2 KB
-    Plugin Skins/seg3_off.png                924 B
-    Plugin Skins/seg3_on.png                 2 KB
-    Plugin Skins/seg4_off.png                896 B
-    Plugin Skins/seg4_on.png                 1 KB
-    Plugin Skins/toggle_off.png              2 KB
-    Plugin Skins/toggle_on.png               3 KB
-    VST/melt-tune-arm32.so                   202 KB
-    VST/melt-tune-arm64.so                   249 KB
+    Plugin Skins/TUI.json                    125 KB
+    Plugin Skins/bg.jpg                      98 KB
+    Plugin Skins/cents_meter.png             239 KB
+    Plugin Skins/knob_amt.png                486 KB
+    Plugin Skins/knob_flex.png               2.2 MB
+    Plugin Skins/knob_human.png              2.2 MB
+    Plugin Skins/knob_retune.png             6.3 MB
+    Plugin Skins/knob_s_bi.png               485 KB
+    Plugin Skins/knob_s_uni.png              607 KB
+    Plugin Skins/logo.png                    2 KB
+    Plugin Skins/nat_A_off.png               2 KB
+    Plugin Skins/nat_A_on.png                3 KB
+    Plugin Skins/nat_B_off.png               2 KB
+    Plugin Skins/nat_B_on.png                3 KB
+    Plugin Skins/nat_C_off.png               2 KB
+    Plugin Skins/nat_C_on.png                3 KB
+    Plugin Skins/nat_D_off.png               2 KB
+    Plugin Skins/nat_D_on.png                3 KB
+    Plugin Skins/nat_E_off.png               2 KB
+    Plugin Skins/nat_E_on.png                3 KB
+    Plugin Skins/nat_F_off.png               2 KB
+    Plugin Skins/nat_F_on.png                3 KB
+    Plugin Skins/nat_G_off.png               2 KB
+    Plugin Skins/nat_G_on.png                3 KB
+    Plugin Skins/note_display.png            95 KB
+    Plugin Skins/sh_10_off.png               2 KB
+    Plugin Skins/sh_10_on.png                3 KB
+    Plugin Skins/sh_1_off.png                2 KB
+    Plugin Skins/sh_1_on.png                 3 KB
+    Plugin Skins/sh_3_off.png                2 KB
+    Plugin Skins/sh_3_on.png                 3 KB
+    Plugin Skins/sh_6_off.png                2 KB
+    Plugin Skins/sh_6_on.png                 3 KB
+    Plugin Skins/sh_8_off.png                2 KB
+    Plugin Skins/sh_8_on.png                 3 KB
+    Plugin Skins/style0_off.png              3 KB
+    Plugin Skins/style0_on.png               3 KB
+    Plugin Skins/style1_off.png              2 KB
+    Plugin Skins/style1_on.png               3 KB
+    Plugin Skins/voice0_off.png              2 KB
+    Plugin Skins/voice0_on.png               2 KB
+    Plugin Skins/voice1_off.png              2 KB
+    Plugin Skins/voice1_on.png               2 KB
+    Plugin Skins/voice2_off.png              2 KB
+    Plugin Skins/voice2_on.png               2 KB
+    VST/melt-tune-arm32.so                   210 KB
+    VST/melt-tune-arm64.so                   257 KB
   Native test build: /home/runner/work/melt-deck/melt-deck/plugins/Melt-Tune/build/native/melt-tune.so
 
 Next:
