@@ -1,0 +1,12 @@
+{
+  "pages": [
+    {
+      "name": "PRESS",
+      "controls": [
+        {"param": "Gate", "widget": "fader"},
+        {"param": "Comp", "widget": "fader"},
+        {"param": "Gain", "widget": "fader"}
+      ]
+    }
+  ]
+}

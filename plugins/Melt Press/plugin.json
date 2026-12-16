@@ -1,0 +1,17 @@
+{
+  "name": "Melt Press",
+  "manufacturer": "Meltdown Empire",
+  "version": "1.0.0",
+  "format": "vst2",
+  "kind": "effect",
+  "uid": "MetH",
+  "numInputs": 2,
+  "numOutputs": 2,
+  "category": "Dynamics",
+  "file32": "VST/melt-press-arm32.so",
+  "file64": "VST/melt-press-arm64.so",
+  "description": "Melt Press: one-fader vocal compressor - gate, compression + auto make-up + look-ahead limiter, output gain, energy/reduction/output meters.",
+  "author": "Meltdown Empire",
+  "url": "",
+  "license": "MIT"
+}
