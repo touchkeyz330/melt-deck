@@ -73,7 +73,7 @@ public:
         i.name = "Melt Clean";
         i.vendor = "Meltdown Empire";
         i.uniqueId = MPC_FOURCC('M', 'c', 'M', 'w');   // == "uid" in plugin.json
-        i.version = 1000;
+        i.version = 1100;
         i.isInstrument = false;
         i.numInputs = 2;
         i.numOutputs = 2;

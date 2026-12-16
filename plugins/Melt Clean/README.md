@@ -79,3 +79,7 @@ Off, Light (vocals), Medium, Heavy (noisy sample), Max.
 ## License
 
 MIT, © Meltdown Empire. Built with the inMusic MPC Plugin SDK (MIT).
+
+## Screen (v1.1)
+
+A console-style faceplate: one tall **CLEAN** fader (0-100) on the right, a big **NOISE REMOVED** meter (0 to -30 dB) in the middle with a live readout, and the cyan glow in the fader slot shows how hard it is working. The first Q-Link (top-left knob of the top bank) moves the fader. The look is original Meltdown Empire artwork and is not affiliated with any other noise-suppressor product.
