@@ -89,7 +89,7 @@ def main():
 
     def compile_one(s):
         o = os.path.join(obj, os.path.basename(s) + ".o")
-        extra = ["-x", "objective-c++", "-fobjc-arc"] if s.endswith(".mm") else []
+        extra = ["-x", "objective-c++", "-fno-objc-arc"] if s.endswith(".mm") else []
         run([cxx] + flags + extra + ["-c", s, "-o", o])
         return o
 
