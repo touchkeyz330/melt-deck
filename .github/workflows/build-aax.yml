@@ -1,0 +1,38 @@
+name: Build Pro Tools (AAX)
+
+on:
+  push:
+    branches: [mpc-plugins]
+    paths:
+      - "framework/**"
+      - "external/aax-sdk/**"
+      - "tools/build_aax.py"
+      - "plugins/**"
+      - ".github/workflows/build-aax.yml"
+  workflow_dispatch:
+
+jobs:
+  mac:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build AAX plugins (universal Intel + Apple chips)
+        run: |
+          set -e
+          mkdir -p out
+          # plugins that opt in with "aax": true in plugin.json
+          for d in plugins/*/; do
+            [ -f "$d/plugin.json" ] || continue
+            if python3 -c "import json,sys; sys.exit(0 if json.load(open('$d/plugin.json')).get('aax') else 1)"; then
+              echo "::group::$d"
+              python3 tools/build_aax.py "$d"
+              echo "::endgroup::"
+              n="$(basename "$d")"
+              ditto -c -k --keepParent "$d/build/aax/$n.aaxplugin" "out/$n-AAX-mac.zip"
+            fi
+          done
+          ls -la out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aax-mac
+          path: out/*.zip

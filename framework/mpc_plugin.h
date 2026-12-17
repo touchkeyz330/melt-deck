@@ -440,6 +440,18 @@ public:
         }
     }
 
+    // Used by non-VST2 wrappers (AAX): queue one MIDI message for the next internalProcess().
+    void internalAddMidiBytes(int sampleOffset, const uint8_t* bytes, int length)
+    {
+        if (bytes == nullptr || length <= 0 || numMidiIn_ >= kMaxMidiEvents) return;
+        MidiEvent& e = midiIn_[numMidiIn_++];
+        e.sampleOffset = sampleOffset < 0 ? 0 : sampleOffset;
+        e.data[0] = bytes[0];
+        e.data[1] = length > 1 ? bytes[1] : 0;
+        e.data[2] = length > 2 ? bytes[2] : 0;
+        e.size = (uint8_t)(length > 3 ? 3 : length);
+    }
+
     void internalProcess(float** inputs, float** outputs, int numFrames)
     {
         ScopedDenormalsOff denormalsOff;
@@ -813,6 +825,11 @@ inline AEffect* createEffect(Plugin* plugin, audioMasterCallback host)
 } // namespace mpc
 
 // Put this at the end of your plugin's .cpp file.
+#if defined(MPC_TARGET_AAX)
+  // Pro Tools build (framework/aax/mpc_aax.cpp): the AAX wrapper creates the plugin through this function.
+  #define MPC_PLUGIN_ENTRY(PluginClass)                                                      \
+    mpc::Plugin* mpcCreatePlugin() { return new PluginClass(); }
+#else
 #define MPC_PLUGIN_ENTRY_BODY(PluginClass)                                                   \
     {                                                                                        \
         if (host != nullptr && host(nullptr, audioMasterVersion, 0, 0, nullptr, 0.0f) == 0)  \
@@ -832,5 +849,6 @@ inline AEffect* createEffect(Plugin* plugin, audioMasterCallback host)
     extern "C" MPC_EXPORT AEffect* VSTPluginMain(audioMasterCallback host)                   \
     MPC_PLUGIN_ENTRY_BODY(PluginClass)
 #endif
+#endif // MPC_TARGET_AAX
 
 #endif // MPC_PLUGIN_H

@@ -10,8 +10,10 @@
   "category": "Effect",
   "file32": "VST/melt-vocal-arm32.so",
   "file64": "VST/melt-vocal-arm64.so",
-  "description": "Melt Vocal: a gain / tone / mix effect for the MPC. Describe your plugin here.",
+  "description": "Melt Vocal: one-stop vocal chain - tune, cleanup, tone, dynamics, space and FX, with style vibes and quick buttons.",
   "author": "Meltdown Empire",
   "url": "",
-  "license": "MIT"
+  "license": "MIT",
+  "aax_category": "PitchShift|Dynamics",
+  "aax": true
 }
