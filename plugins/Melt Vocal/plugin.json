@@ -1,0 +1,17 @@
+{
+  "name": "Melt Vocal",
+  "manufacturer": "Meltdown Empire",
+  "version": "1.0.0",
+  "format": "vst2",
+  "kind": "effect",
+  "uid": "MdcR",
+  "numInputs": 2,
+  "numOutputs": 2,
+  "category": "Effect",
+  "file32": "VST/melt-vocal-arm32.so",
+  "file64": "VST/melt-vocal-arm64.so",
+  "description": "Melt Vocal: a gain / tone / mix effect for the MPC. Describe your plugin here.",
+  "author": "Meltdown Empire",
+  "url": "",
+  "license": "MIT"
+}

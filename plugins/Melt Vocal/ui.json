@@ -1,0 +1,31 @@
+{
+  "pages": [
+    {
+      "name": "VOCAL",
+      "controls": [
+        {"param": "Tune", "widget": "knob"},
+        {"param": "Clarity", "widget": "knob"},
+        {"param": "Compression", "widget": "knob"},
+        {"param": "Reverb", "widget": "knob"},
+        {"param": "Delay", "widget": "knob"},
+        {"param": "Output", "widget": "knob"},
+        {"param": "Mix", "widget": "knob"},
+        "Vibe"
+      ]
+    },
+    {
+      "name": "DETAIL",
+      "controls": [
+        {"param": "Transpose", "widget": "knob"},
+        {"param": "Low Cut", "widget": "knob"},
+        {"param": "Gate", "widget": "knob"},
+        {"param": "De-Ess", "widget": "knob"},
+        {"param": "Warmth", "widget": "knob"},
+        {"param": "Grit", "widget": "knob"},
+        {"param": "Doubler", "widget": "knob"},
+        {"param": "Width", "widget": "knob"}
+      ]
+    }
+  ],
+  "style": { "background": "ff0e0b10", "accent": "ffff7366", "text": "ffefedf0", "muted": "ff9e99a8" }
+}
