@@ -18,6 +18,8 @@
 //     slices of at most kMaxSlice frames, and copies back (mono out = (L + R) / 2).
 //   * State: one chunk ('MPCs') holding exactly what the MPC saves (mpc::Plugin::internalSaveState()).
 //   * Transport: the plugin's audioMasterGetTime request is answered from AAX_ITransport.
+//   * Window (Mac): the plugin's MPC skin, flattened to layout.txt by tools/skin_to_layout.py and drawn by
+//     mpc_aax_gui_mac.mm. Without a skin Pro Tools shows its generic parameter window.
 //
 // Build: compile this file together with the plugin's .cpp (with -DMPC_TARGET_AAX), the AAX SDK's AAXLibrary
 // sources, Interfaces/AAX_Exports.cpp and Interfaces/ACF/CACFClassFactory.cpp. tools/build_aax.py does all that.
@@ -352,6 +354,10 @@ public:
         }
     }
 
+    // ---- for the plugin window ------------------------------------------------------------------------
+    mpc::Plugin* plugin() { return plugin_.get(); }
+    const char* paramIdFor(int i) const { return (i >= 0 && i < (int)ids_.size()) ? ids_[(size_t)i].c_str() : nullptr; }
+
     // ---- the plugin's host callback (transport, latency) -------------------------------------------
     static VstIntPtr hostCallback(AEffect* e, VstInt32 opcode, VstInt32 /*index*/, VstIntPtr /*value*/, void* /*ptr*/, float /*opt*/)
     {
@@ -451,6 +457,16 @@ void AAX_CALLBACK MpcProcess(MpcContext* const instancesBegin[], const void* ins
     }
 }
 
+} // namespace
+
+// The plugin window: the MPC skin, drawn with Cocoa (Mac builds that ship a skin)
+#if defined(__APPLE__) && defined(MPC_AAX_GUI) && MPC_AAX_GUI
+#include "mpc_aax_gui_mac.mm"
+#define MPC_AAX_HAS_GUI 1
+#endif
+
+namespace {
+
 // ------------------------------------------------------------------------------------------------
 // Description
 // ------------------------------------------------------------------------------------------------
@@ -503,6 +519,9 @@ AAX_Result GetEffectDescriptions(AAX_ICollection* collection)
     if (cat == 0) cat = info.isInstrument ? AAX_ePlugInCategory_SWGenerators : AAX_EPlugInCategory_Effect;
     err |= fx->AddCategory(cat);
     err |= fx->AddProcPtr(reinterpret_cast<void*>(MpcAaxParameters::Create), kAAX_ProcPtrID_Create_EffectParameters);
+#if defined(MPC_AAX_HAS_GUI)
+    err |= fx->AddProcPtr(reinterpret_cast<void*>(MpcAaxGUI::Create), kAAX_ProcPtrID_Create_EffectGUI);
+#endif
 
     if (info.isInstrument)
         err |= describeConfig(fx, info, AAX_eStemFormat_None, AAX_eStemFormat_Stereo, 1);

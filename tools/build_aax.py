@@ -72,6 +72,9 @@ def main():
             src.append(os.path.join(lib, f))
     src += [os.path.join(sdk, "Interfaces", "AAX_Exports.cpp"), os.path.join(sdk, "Interfaces", "ACF", "CACFClassFactory.cpp")]
 
+    skin = os.path.join(proj, "skins")
+    has_gui = os.path.isfile(os.path.join(skin, "TUI.json"))
+
     out = os.path.join(proj, "build", "aax")
     obj = os.path.join(out, "obj")
     os.makedirs(obj, exist_ok=True)
@@ -82,6 +85,8 @@ def main():
              "-I" + os.path.join(ROOT, "framework"), "-I" + os.path.join(proj, "src"),
              "-I" + os.path.join(sdk, "Interfaces"), "-I" + os.path.join(sdk, "Interfaces", "ACF"),
              "-I" + os.path.join(sdk, "Libs", "AAXLibrary", "include")]
+    if has_gui:
+        flags += ["-DMPC_AAX_GUI=1"]
     if mac:
         for arch in a.arch.split(","):
             flags += ["-arch", arch]
@@ -89,13 +94,20 @@ def main():
 
     def compile_one(s):
         o = os.path.join(obj, os.path.basename(s) + ".o")
-        extra = ["-x", "objective-c++", "-fno-objc-arc"] if s.endswith(".mm") else []
+        objc = s.endswith(".mm") or (mac and has_gui and s.endswith("mpc_aax.cpp"))
+        extra = ["-x", "objective-c++", "-fno-objc-arc"] if objc else []
         run([cxx] + flags + extra + ["-c", s, "-o", o])
         return o
 
     with ThreadPoolExecutor(max_workers=a.jobs) as ex:
         objs = list(ex.map(compile_one, src))
     print("compiled %d files" % len(objs))
+
+    if has_gui:   # always check that the skin flattens
+        sys.path.insert(0, os.path.join(ROOT, "tools"))
+        import skin_to_layout
+        rows = skin_to_layout.convert(skin)
+        print("skin: %d elements, %d tab(s)" % (len(rows), sum(1 for r in rows if r[0] == "tab")))
 
     if not mac:
         so = os.path.join(out, "check.so")
@@ -115,8 +127,18 @@ def main():
     macos = os.path.join(bundle, "Contents", "MacOS")
     os.makedirs(macos)
     exe = os.path.join(macos, name)
-    run([cxx] + flags + ["-bundle", "-o", exe] + objs + ["-framework", "CoreFoundation", "-framework", "Foundation",
-                                                         "-Wl,-headerpad,1500"])
+    frameworks = ["-framework", "CoreFoundation", "-framework", "Foundation"]
+    if has_gui:
+        frameworks += ["-framework", "Cocoa"]
+    run([cxx] + flags + ["-bundle", "-o", exe] + objs + frameworks + ["-Wl,-headerpad,1500"])
+    if has_gui:   # the MPC skin, flattened, plus its pictures
+        res = os.path.join(bundle, "Contents", "Resources", "Skin")
+        os.makedirs(res)
+        for f in os.listdir(skin):
+            if f.lower().endswith((".png", ".jpg", ".jpeg")):
+                shutil.copy2(os.path.join(skin, f), res)
+        subprocess.run([sys.executable, os.path.join(ROOT, "tools", "skin_to_layout.py"), skin,
+                        os.path.join(res, "layout.txt")], check=True)
     ver = str(meta.get("version", "1.0.0"))
     slug = "".join(ch.lower() if ch.isalnum() else "-" for ch in name)
     info = {
