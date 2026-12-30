@@ -37,6 +37,23 @@ def frame(cr, n, frames, v, x, y, w, h):
     cr.set_source_surface(img, 0, -f * fh); cr.paint(); cr.restore()
 
 
+def meter(cr, n, v, x, y, w, h, up, hold, hold_rgba):
+    """SDK Meter: reveal the image from the anchored edge up to v, then a peak-hold bar at v"""
+    img = png(n)
+    v = max(0.0, min(1.0, v))
+    hh = v * h
+    cr.save()
+    if up:
+        cr.rectangle(x, y + h - hh, w, hh)
+    else:
+        cr.rectangle(x, y, w, hh)
+    cr.clip(); cr.translate(x, y); cr.scale(w / img.get_width(), h / img.get_height()); cr.set_source_surface(img, 0, 0); cr.paint()
+    cr.restore()
+    yy = (y + h - hh) if up else (y + hh)
+    cr.set_source_rgba(*hold_rgba)
+    cr.rectangle(x, yy - (hold if up else 0) if up else yy - hold, w, hold); cr.fill()
+
+
 def put(cr, n, x, y):
     cr.set_source_surface(png(n), x, y); cr.paint()
 
@@ -61,9 +78,10 @@ def eq(out):
     chrome(cr, "EQ")
     put(cr, "bg.jpg", 0, 0)
     for j in range(M.NSPEC):
-        frame(cr, "spec.png", M.FRAMES, N(M.P_SPEC0 + j), M.GX + j * M.SW, M.GY, M.SW, M.GH)
+        meter(cr, "spec.png", N(M.P_SPEC0 + j), M.GX + j * M.SW, M.GY, M.SW, M.GH, True, 2, (0.86, 0.86, 0.90, 0.40))
     for c in range(M.NCOL):
-        frame(cr, "curve.png", M.FRAMES, N(M.P_CURVE0 + c), M.GX + c * M.CW, M.GY, M.CW, M.GH)
+        meter(cr, "boost.png", N(M.P_CURVE0 + c), M.GX + c * M.CW, M.GY, M.CW, M.GH // 2, True, 3, (1.0, 0.84, 0.35, 1.0))
+        meter(cr, "cut.png", N(M.P_CUT0 + c), M.GX + c * M.CW, M.GY + M.GH // 2, M.CW, M.GH // 2, False, 3, (1.0, 0.84, 0.35, 1.0))
     frame(cr, "dbscale.png", 2, N(M.P_RANGE), M.GX + M.GW - 48, M.GY, 44, M.GH)
     frame(cr, "meter.png", M.FRAMES, N(M.P_METER_L), M.MX, M.GY, M.MW // 2, M.GH)
     frame(cr, "meter.png", M.FRAMES, N(M.P_METER_R), M.MX + M.MW // 2, M.GY, M.MW // 2, M.GH)

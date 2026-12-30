@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Melt EQ skin: near-black studio glass with a gold curve. Two tabs. Original artwork.
 
-EQ     - the graph: analyzer bars, the EQ curve (100 film-strip columns), a dot per band, and the selected band's
+EQ     - the graph: the analyzer's shape and the EQ curve's shape, both made of Meter widgets (they fill smoothly to any
+         height; the SDK has no line drawing), frequency zones (Sub ... High), a dot per band, and the selected band's
          draggable node (an XY pad on Freq x Node Y, one per band colour, shown only for the selected band);
          dB scale that follows Range; L/R output meters. Below: band select, On, Shape, FREQ / GAIN / Q,
          Slope, Stereo, Output, Gain Scale. Top: A/B, Copy, Analyzer, Range.
@@ -37,7 +38,7 @@ BAND_RGB = [(1.0, 0.84, 0.25), (1.0, 0.30, 0.36), (0.30, 0.72, 1.0), (0.78, 0.42
 # graph
 GX, GY, GW, GH = 12, 60, 1200, 380
 FRAMES = 86                      # 86 x 380 px = 32680 px, under the MPC's 32767 px image limit
-NCOL, NSPEC = 100, 50
+NCOL, NSPEC = 120, 120
 CW, SW = GW // NCOL, GW // NSPEC
 MX, MW = 1222, 20                # meters
 DOT, NODE = 22, 40               # band dot, selected node
@@ -46,8 +47,9 @@ DOT, NODE = 22, 40               # band dot, selected node
 P_OUT, P_SEL, P_SON, P_SSHAPE, P_SFREQ, P_SGAIN, P_SQ, P_SSLOPE, P_SPLACE, P_NODEY = range(10)
 P_ANLZ, P_RANGE, P_GSCALE, P_AB, P_COPY = range(10, 15)
 P_BAND0 = 15
-P_CURVE0 = P_BAND0 + 42
-P_SPEC0 = P_CURVE0 + NCOL
+P_CURVE0 = P_BAND0 + 42          # boost columns
+P_CUT0 = P_CURVE0 + NCOL          # cut columns
+P_SPEC0 = P_CUT0 + NCOL
 P_MARK0 = P_SPEC0 + NSPEC
 P_METER_L = P_MARK0 + 6
 P_METER_R = P_METER_L + 1
@@ -131,33 +133,24 @@ def strip(path, w, frames, draw):
     surf.write_to_png(path)
 
 
-def curve_strip(path):
-    mid = GH / 2
-
-    def draw(cr, k, top):
-        y = top + (1 - k / (FRAMES - 1)) * GH
-        m = top + mid
-        # fill between the curve and the 0 dB line
-        g = cairo.LinearGradient(0, min(y, m), 0, max(y, m) + 0.01)
-        a0, a1 = (0.34, 0.06) if y < m else (0.06, 0.34)
-        g.add_color_stop_rgba(0, *GOLD, a0); g.add_color_stop_rgba(1, *GOLD, a1)
-        cr.rectangle(0, min(y, m), CW, abs(m - y)); cr.set_source(g); cr.fill()
-        # the line
-        cr.set_source_rgba(*GOLD2, 1.0); cr.rectangle(0, y - 2.0, CW, 4.0); cr.fill()
-        cr.set_source_rgba(*GOLD, 0.35); cr.rectangle(0, y - 4.0, CW, 8.0); cr.fill()
-    strip(path, CW, FRAMES, draw)
+def fill_png(path, w, h, rgb, a_far, a_near, near_bottom):
+    """a column of fill for a Meter: brighter away from the 0 dB line (or the floor), fainter near it"""
+    surf, cr = surface(w, h)
+    g = cairo.LinearGradient(0, 0, 0, h)
+    if near_bottom:
+        g.add_color_stop_rgba(0, *rgb, a_far); g.add_color_stop_rgba(1, *rgb, a_near)
+    else:
+        g.add_color_stop_rgba(0, *rgb, a_near); g.add_color_stop_rgba(1, *rgb, a_far)
+    cr.rectangle(0, 0, w, h); cr.set_source(g); cr.fill()
+    surf.write_to_png(path)
 
 
-def spec_strip(path):
-    def draw(cr, k, top):
-        h = k / (FRAMES - 1) * GH
-        if h <= 0:
-            return
-        g = cairo.LinearGradient(0, top + GH - h, 0, top + GH)
-        g.add_color_stop_rgba(0, 0.70, 0.70, 0.76, 0.10); g.add_color_stop_rgba(1, 0.50, 0.50, 0.56, 0.015)
-        cr.rectangle(1, top + GH - h, SW - 2, h); cr.set_source(g); cr.fill()
-        cr.set_source_rgba(0.82, 0.82, 0.88, 0.42); cr.rectangle(1, top + GH - h, SW - 2, 2.0); cr.fill()
-    strip(path, SW, FRAMES, draw)
+def blank_png(path, w, h):
+    surf, cr = surface(w, h)
+    surf.write_to_png(path)
+
+
+ZONES = [(20, 60, "SUB"), (60, 250, "LOW"), (250, 500, "LOW MID"), (500, 2000, "MID"), (2000, 6000, "HIGH MID"), (6000, 20000, "HIGH")]
 
 
 def meter_strip(path):
@@ -242,6 +235,17 @@ def background_eq(path):
     for i in range(1, 8):
         cr.set_source_rgba(1, 1, 1, 0.045); cr.rectangle(GX, int(GY + i * GH / 8), GW, 1); cr.fill()
     cr.set_source_rgba(*GOLD, 0.30); cr.rectangle(GX, GY + GH / 2, GW, 1); cr.fill()
+    # frequency zones: alternate faint bands, a divider and a name at the top of each
+    for zi, (lo, hi, name) in enumerate(ZONES):
+        x0, x1 = fx(lo), fx(hi)
+        if zi % 2 == 1:
+            cr.set_source_rgba(1, 1, 1, 0.018); cr.rectangle(x0, GY, x1 - x0, GH); cr.fill()
+        if zi > 0:
+            cr.set_source_rgba(*GOLD, 0.16)
+            for yy in range(int(GY), int(GY + GH), 8):
+                cr.rectangle(int(x0), yy, 1, 4)
+            cr.fill()
+        K.text(cr, name, (x0 + x1) / 2, GY + 18, 11, (0.80, 0.70, 0.45), 0.55, anchor="center", spacing=2.0)
     cr.restore()
     for f, s in ((20, "20"), (50, "50"), (100, "100"), (200, "200"), (500, "500"), (1000, "1k"), (2000, "2k"), (5000, "5k"),
                  (10000, "10k"), (20000, "20k")):
@@ -319,12 +323,16 @@ def build():
         os.remove(os.path.join(OUT, f))
     params = G.load_params(os.path.join(PROJ, "build", "params.json"))
     by = {p.name: p for p in params}
-    assert by["Meter R"].index == P_METER_R and by["Curve 1"].index == P_CURVE0 and by["Dot 1"].index == P_MARK0, "parameter layout changed"
+    assert (by["Meter R"].index == P_METER_R and by["Boost 1"].index == P_CURVE0 and by["Cut 1"].index == P_CUT0
+            and by["Spectrum 1"].index == P_SPEC0 and by["Dot 1"].index == P_MARK0), "parameter layout changed"
 
     background_eq(os.path.join(OUT, "bg.jpg"))
     background_bands(os.path.join(OUT, "bg2.jpg"))
-    curve_strip(os.path.join(OUT, "curve.png"))
-    spec_strip(os.path.join(OUT, "spec.png"))
+    fill_png(os.path.join(OUT, "boost.png"), CW, GH // 2, GOLD, 0.42, 0.10, True)
+    fill_png(os.path.join(OUT, "cut.png"), CW, GH // 2, GOLD, 0.42, 0.10, False)
+    fill_png(os.path.join(OUT, "spec.png"), SW, GH, (0.78, 0.78, 0.84), 0.20, 0.03, True)
+    blank_png(os.path.join(OUT, "blank_half.png"), CW, GH // 2)
+    blank_png(os.path.join(OUT, "blank_full.png"), SW, GH)
     meter_strip(os.path.join(OUT, "meter.png"))
     db_scale(os.path.join(OUT, "dbscale.png"))
     K.knob_strip(os.path.join(OUT, "k_big.png"), KN, GOLD)
@@ -410,12 +418,22 @@ def build():
                        "%d %d %d %d" % (GX - size // 2, GY - size // 2, GW + size, GH + size), "No", "Hide", "Always",
                        invalidating=show_if)
 
+    def meter(name, x, y, w, h, direction, inactive, image, param, hold_size, hold_colour):
+        # SDK 6.15: a Meter reveals its image up to the value (smoothly) and draws a peak-hold bar there
+        h_ = "Parameter %d" % param
+        return G.entry(name, "Meter", G.obj(("version", 3), ("direction", direction), ("invert", False),
+                                            ("inactiveImage", inactive), ("peakImage", image), ("rmsImage", image),
+                                            ("peakHandle", h_), ("rmsHandle", h_), ("peakHoldHandle", h_),
+                                            ("peakHoldSize", hold_size), ("peakHoldColour", hold_colour)),
+                       "%d %d %d %d" % (x, y, w, h), "No", "Show", "Always")
+
     # ---- EQ tab
     k1 = [img("background", 0, 0, W, H, "bg.jpg")]
-    for j in range(NSPEC):
-        k1.append(film("spec%d" % j, GX + j * SW, GY, SW, GH, "spec.png", FRAMES, P_SPEC0 + j))
-    for c in range(NCOL):
-        k1.append(film("curve%d" % c, GX + c * CW, GY, CW, GH, "curve.png", FRAMES, P_CURVE0 + c))
+    for j in range(NSPEC):       # the analyzer's shape, rising from the floor
+        k1.append(meter("spec%d" % j, GX + j * SW, GY, SW, GH, "Up", "blank_full.png", "spec.png", P_SPEC0 + j, 2, "66dcdce6"))
+    for c in range(NCOL):        # the EQ's shape: boosts rise from the 0 dB line, cuts fall from it
+        k1.append(meter("boost%d" % c, GX + c * CW, GY, CW, GH // 2, "Up", "blank_half.png", "boost.png", P_CURVE0 + c, 3, "ffffd75a"))
+        k1.append(meter("cut%d" % c, GX + c * CW, GY + GH // 2, CW, GH // 2, "Down", "blank_half.png", "cut.png", P_CUT0 + c, 3, "ffffd75a"))
     k1.append(film("dbscale", GX + GW - 48, GY, 44, GH, "dbscale.png", 2, P_RANGE))
     k1.append(film("meterL", MX, GY, MW // 2, GH, "meter.png", FRAMES, P_METER_L))
     k1.append(film("meterR", MX + MW // 2, GY, MW // 2, GH, "meter.png", FRAMES, P_METER_R))

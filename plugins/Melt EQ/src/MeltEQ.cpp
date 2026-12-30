@@ -8,8 +8,9 @@
 //   glide over ~30 ms, and switching a band on or off crossfades, so moves never click.
 //
 // THE SCREEN
-//   The MPC skin can't draw lines, so the curve is 100 thin film-strip columns (each shows the EQ's level at
-//   its frequency), the analyzer is 50 film-strip bars, and the band markers and meters are film strips too.
+//   The MPC skin can't draw lines (SDK: "no way to draw arbitrary graphics from code"), so the shapes are made of
+//   Meter widgets, which fill smoothly to any height: 120 columns rise from the 0 dB line for boosts, 120 fall
+//   from it for cuts (their level lines draw the curve), and 120 more draw the analyzer's silhouette.
 //   The curve follows the settings; the analyzer and meters are written from the audio thread. Every band has a
 //   dot (an XY pad on its Frequency and its "Marker" height); the selected band's pad sits on top, bound to the
 //   selected band's Frequency (x) and "Node Y" (y = gain, scaled to the 12 dB / 30 dB display range).
@@ -35,8 +36,8 @@ const char* const kShapeNames[] = {"Bell", "Low Shelf", "High Shelf", "Low Cut",
 const char* const kSlopeNames[] = {"6 dB/oct", "12 dB/oct", "24 dB/oct", "36 dB/oct", "48 dB/oct"};
 const char* const kPlaceNames[] = {"Stereo", "Left", "Right", "Mid", "Side"};
 
-constexpr int kCurveCols = 100;
-constexpr int kSpecBars = 50;
+constexpr int kCurveCols = 120;
+constexpr int kSpecBars = 120;
 constexpr float kFMin = 20.0f, kFMax = 20000.0f;
 
 // default band layout: low cut, four bells, high shelf; all off
@@ -56,8 +57,9 @@ public:
         kOutput = 0, kSel, kSelOn, kSelShape, kSelFreq, kSelGain, kSelQ, kSelSlope, kSelPlace, kNodeY,
         kAnalyzer, kRange, kGainScale, kAB, kCopy,
         kBand0,                                          // 7 per band: On, Shape, Freq, Gain, Q, Slope, Stereo
-        kCurve0 = kBand0 + 7 * kBands,                   // 100 curve columns (display)
-        kSpec0 = kCurve0 + kCurveCols,                   // 50 analyzer bars (display)
+        kCurve0 = kBand0 + 7 * kBands,                   // 120 boost columns: how far the curve rises above 0 dB (display)
+        kCut0 = kCurve0 + kCurveCols,                    // 120 cut columns: how far it dips below 0 dB (display)
+        kSpec0 = kCut0 + kCurveCols,                     // 120 analyzer columns (display)
         kMark0 = kSpec0 + kSpecBars,                     // 6 band markers (display)
         kMeterL = kMark0 + kBands, kMeterR,
         kNumParams
@@ -72,7 +74,7 @@ public:
         i.name = "Melt EQ";
         i.vendor = "Meltdown Empire";
         i.uniqueId = MPC_FOURCC('M', 'E', '0', 'z');     // == "uid" in plugin.json
-        i.version = 1000;
+        i.version = 1100;
         i.isInstrument = false;
         i.numInputs = 2;
         i.numOutputs = 2;
@@ -116,9 +118,11 @@ public:
         }
         char id[16], nm[32];
         for (int k = 0; k < kCurveCols; ++k)
-        { std::snprintf(id, sizeof id, "cv%02d", k); std::snprintf(nm, sizeof nm, "Curve %d", k + 1); addParam(ui(floatParam(id, nm, 0, 1, 0.5f, "", 3))); }
+        { std::snprintf(id, sizeof id, "cu%03d", k); std::snprintf(nm, sizeof nm, "Boost %d", k + 1); addParam(ui(floatParam(id, nm, 0, 1, 0, "", 3))); }
+        for (int k = 0; k < kCurveCols; ++k)
+        { std::snprintf(id, sizeof id, "cd%03d", k); std::snprintf(nm, sizeof nm, "Cut %d", k + 1); addParam(ui(floatParam(id, nm, 0, 1, 0, "", 3))); }
         for (int k = 0; k < kSpecBars; ++k)
-        { std::snprintf(id, sizeof id, "sp%02d", k); std::snprintf(nm, sizeof nm, "Spectrum %d", k + 1); addParam(ui(floatParam(id, nm, 0, 1, 0, "", 3))); }
+        { std::snprintf(id, sizeof id, "sq%03d", k); std::snprintf(nm, sizeof nm, "Spectrum %d", k + 1); addParam(ui(floatParam(id, nm, 0, 1, 0, "", 3))); }
         for (int b = 0; b < kBands; ++b)
         { std::snprintf(id, sizeof id, "mk%d", b + 1); std::snprintf(nm, sizeof nm, "Dot %d", b + 1); addParam(ui(floatParam(id, nm, 0, 1, 0, "", 3))); }
         addParam(ui(floatParam("mtl", "Meter L", 0, 1, 0, "", 3)));
@@ -209,21 +213,38 @@ public:
 
     void saveExtraState(std::vector<uint8_t>& out) override
     {
-        // the A/B slot that is not showing (the one showing is in the parameters)
-        out = {'M', 'Q', 1};
-        const std::array<float, kSlotSize>& s = slot_[1 - lastAB_];
-        const uint8_t* p = reinterpret_cast<const uint8_t*>(s.data());
+        // both A/B slots. The one showing is in the parameters too, but the parameters load in index order and
+        // A/B (index 13) comes before the bands, so loadExtraState() puts the showing slot back at the end.
+        out = {'M', 'Q', 2};
+        const std::array<float, kSlotSize> cur = currentSlot();
+        const std::array<float, kSlotSize>& other = slot_[1 - lastAB_];
+        const uint8_t* p = reinterpret_cast<const uint8_t*>(cur.data());
+        out.insert(out.end(), p, p + sizeof(float) * kSlotSize);
+        p = reinterpret_cast<const uint8_t*>(other.data());
         out.insert(out.end(), p, p + sizeof(float) * kSlotSize);
     }
     void loadExtraState(const uint8_t* data, size_t size) override
     {
         holdDisplay_.store(16);                     // keep the loaded analyzer/meter picture for a moment
         lastAB_ = mpc::clamp(getInt(kAB), 0, 1);
-        slot_[lastAB_] = currentSlot();
-        if (size == 3 + sizeof(float) * kSlotSize && data[0] == 'M' && data[1] == 'Q')
-            std::memcpy(slot_[1 - lastAB_].data(), data + 3, sizeof(float) * kSlotSize);
+        const size_t n = sizeof(float) * kSlotSize;
+        if (size == 3 + 2 * n && data[0] == 'M' && data[1] == 'Q' && data[2] == 2)
+        {
+            std::array<float, kSlotSize> cur;
+            std::memcpy(cur.data(), data + 3, n);
+            std::memcpy(slot_[1 - lastAB_].data(), data + 3 + n, n);
+            busy_ = true;
+            for (int i = 0; i < 7 * kBands; ++i) set(kBand0 + i, cur[(size_t)i]);
+            set(kGainScale, cur[kSlotSize - 1]);
+            const int sel = clampBand(getInt(kSel));
+            auto put = [&](int i, float v) { set(i, v); };
+            syncProxies(sel, put);
+            busy_ = false;
+            recomputeCurve();
+        }
         else
-            slot_[1 - lastAB_] = slot_[lastAB_];
+            slot_[1 - lastAB_] = currentSlot();
+        slot_[lastAB_] = currentSlot();
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -243,10 +264,12 @@ public:
         {
             const float lo = kFMin * std::pow(kFMax / kFMin, (float)j / kSpecBars);
             const float hi = kFMin * std::pow(kFMax / kFMin, (float)(j + 1) / kSpecBars);
-            int a = (int)std::floor(lo / binHz), z = (int)std::ceil(hi / binHz);
-            a = mpc::clamp(a, 1, FFT::N / 2 - 1); z = mpc::clamp(z, a + 1, FFT::N / 2);
-            binLo_[j] = a; binHi_[j] = z;
-            specTilt_[j] = 4.5f * std::log2(std::sqrt(lo * hi) / 1000.0f);
+            const float fc = std::sqrt(lo * hi);
+            specPos_[j] = fc / binHz;                                     // fractional bin at the column centre
+            int a = (int)std::ceil(lo / binHz), z = (int)std::floor(hi / binHz) + 1;
+            a = mpc::clamp(a, 1, FFT::N / 2 - 1); z = mpc::clamp(z, a, FFT::N / 2);
+            binLo_[j] = a; binHi_[j] = z;                                 // empty (a == z) where bins are sparse
+            specTilt_[j] = 4.5f * std::log2(fc / 1000.0f);
         }
         reset();
     }
@@ -447,11 +470,26 @@ private:
     {
         for (int i = 0; i < FFT::N; ++i) frame_[i] = ring_[(ringPos_ + i) & (FFT::N - 1)];
         fft_.power(frame_, power_);
+        float raw[kSpecBars];   // power per column
         for (int j = 0; j < kSpecBars; ++j)
         {
             float p = 0.0f;
-            for (int k = binLo_[j]; k < binHi_[j]; ++k) p = std::max(p, power_[k]);
-            const float db = 10.0f * std::log10(std::max(p, 1e-14f)) + specTilt_[j];
+            if (binHi_[j] > binLo_[j])
+            {
+                for (int k = binLo_[j]; k < binHi_[j]; ++k) p = std::max(p, power_[k]);   // loudest bin in the column
+            }
+            else   // low frequencies: fewer bins than columns, so interpolate between the two nearest bins
+            {
+                const float x = mpc::clamp(specPos_[j], 1.0f, (float)(FFT::N / 2 - 2));
+                const int k = (int)x; const float t = x - (float)k;
+                p = power_[k] * (1.0f - t) + power_[k + 1] * t;
+            }
+            raw[j] = p * std::pow(10.0f, 0.1f * specTilt_[j]);                       // power, with the tilt
+        }
+        for (int j = 0; j < kSpecBars; ++j)      // gentle smoothing across columns, so it reads as one shape
+        {
+            const float a = raw[j > 0 ? j - 1 : j], b = raw[j], c = raw[j < kSpecBars - 1 ? j + 1 : j];
+            const float db = 10.0f * std::log10(std::max(0.25f * a + 0.5f * b + 0.25f * c, 1e-14f));
             specDb_[j] = std::max(db, specDb_[j] - specDecay_);
         }
     }
@@ -492,7 +530,8 @@ private:
             float db = 0.0f;
             for (int b = 0; b < kBands; ++b) if (on[b]) db += designDb(d[b], phi_[k]);
             curveDb_[k] = db;
-            show(kCurve0 + k, mpc::clamp(0.5f + db / (2.0f * range), 0.0f, 1.0f));
+            show(kCurve0 + k, mpc::clamp(db / range, 0.0f, 1.0f));     // boost: 0 = on the 0 dB line, 1 = top
+            show(kCut0 + k, mpc::clamp(-db / range, 0.0f, 1.0f));      // cut: 0 = on the 0 dB line, 1 = bottom
         }
         // each band's dot height on the graph: its gain for bells/shelves/tilt, the 0 dB line for the rest
         for (int b = 0; b < kBands; ++b)
@@ -554,6 +593,7 @@ private:
     float ring_[FFT::N], frame_[FFT::N], power_[FFT::N / 2];
     int ringPos_ = 0, hopCount_ = 0;
     int binLo_[kSpecBars], binHi_[kSpecBars];
+    float specPos_[kSpecBars];
     float specTilt_[kSpecBars], specDb_[kSpecBars], specDecay_ = 1.0f;
     float meterDb_[2] = {-90.0f, -90.0f}, meterDecay_ = 0.0005f;
 };
