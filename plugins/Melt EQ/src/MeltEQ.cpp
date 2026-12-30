@@ -9,8 +9,9 @@
 //
 // THE SCREEN
 //   The MPC skin can't draw lines (SDK: "no way to draw arbitrary graphics from code"), so the shapes are made of
-//   Meter widgets, which fill smoothly to any height: 120 columns rise from the 0 dB line for boosts, 120 fall
-//   from it for cuts (their level lines draw the curve), and 120 more draw the analyzer's silhouette.
+//   SDK parts: the curve LINE is 640 XY-pad dots placed at equal distances along the curve (an XY pad can sit at
+//   any exact position, so the line is smooth, steep cuts included); the soft FILL under it is Meter widgets
+//   (120 rising from the 0 dB line for boosts, 120 falling for cuts); the ANALYZER is 200 Meters.
 //   The curve follows the settings; the analyzer and meters are written from the audio thread. Every band has a
 //   dot (an XY pad on its Frequency and its "Marker" height); the selected band's pad sits on top, bound to the
 //   selected band's Frequency (x) and "Node Y" (y = gain, scaled to the 12 dB / 30 dB display range).
@@ -37,7 +38,10 @@ const char* const kSlopeNames[] = {"6 dB/oct", "12 dB/oct", "24 dB/oct", "36 dB/
 const char* const kPlaceNames[] = {"Stereo", "Left", "Right", "Mid", "Side"};
 
 constexpr int kCurveCols = 120;
-constexpr int kSpecBars = 120;
+constexpr int kSpecBars = 200;
+constexpr int kLineDots = 640;                 // the curve line: dots spread evenly along the curve's length
+constexpr int kFine = 600;                     // curve points used to place them
+constexpr float kGraphW = 1200.0f, kGraphH = 380.0f;   // the graph's size on screen (skin/make_skin.py GW, GH)
 constexpr float kFMin = 20.0f, kFMax = 20000.0f;
 
 // default band layout: low cut, four bells, high shelf; all off
@@ -59,8 +63,10 @@ public:
         kBand0,                                          // 7 per band: On, Shape, Freq, Gain, Q, Slope, Stereo
         kCurve0 = kBand0 + 7 * kBands,                   // 120 boost columns: how far the curve rises above 0 dB (display)
         kCut0 = kCurve0 + kCurveCols,                    // 120 cut columns: how far it dips below 0 dB (display)
-        kSpec0 = kCut0 + kCurveCols,                     // 120 analyzer columns (display)
-        kMark0 = kSpec0 + kSpecBars,                     // 6 band markers (display)
+        kSpec0 = kCut0 + kCurveCols,                     // 200 analyzer columns (display)
+        kLineX0 = kSpec0 + kSpecBars,                    // 640 curve-line dots: x (display)
+        kLineY0 = kLineX0 + kLineDots,                   // 640 curve-line dots: y (display)
+        kMark0 = kLineY0 + kLineDots,                    // 6 band markers (display)
         kMeterL = kMark0 + kBands, kMeterR,
         kNumParams
     };
@@ -74,7 +80,7 @@ public:
         i.name = "Melt EQ";
         i.vendor = "Meltdown Empire";
         i.uniqueId = MPC_FOURCC('M', 'E', '0', 'z');     // == "uid" in plugin.json
-        i.version = 1100;
+        i.version = 1200;
         i.isInstrument = false;
         i.numInputs = 2;
         i.numOutputs = 2;
@@ -123,6 +129,10 @@ public:
         { std::snprintf(id, sizeof id, "cd%03d", k); std::snprintf(nm, sizeof nm, "Cut %d", k + 1); addParam(ui(floatParam(id, nm, 0, 1, 0, "", 3))); }
         for (int k = 0; k < kSpecBars; ++k)
         { std::snprintf(id, sizeof id, "sq%03d", k); std::snprintf(nm, sizeof nm, "Spectrum %d", k + 1); addParam(ui(floatParam(id, nm, 0, 1, 0, "", 3))); }
+        for (int k = 0; k < kLineDots; ++k)
+        { std::snprintf(id, sizeof id, "lx%03d", k); std::snprintf(nm, sizeof nm, "Line X %d", k + 1); addParam(ui(floatParam(id, nm, 0, 1, (k + 0.5f) / kLineDots, "", 3))); }
+        for (int k = 0; k < kLineDots; ++k)
+        { std::snprintf(id, sizeof id, "ly%03d", k); std::snprintf(nm, sizeof nm, "Line Y %d", k + 1); addParam(ui(floatParam(id, nm, 0, 1, 0.5f, "", 3))); }
         for (int b = 0; b < kBands; ++b)
         { std::snprintf(id, sizeof id, "mk%d", b + 1); std::snprintf(nm, sizeof nm, "Dot %d", b + 1); addParam(ui(floatParam(id, nm, 0, 1, 0, "", 3))); }
         addParam(ui(floatParam("mtl", "Meter L", 0, 1, 0, "", 3)));
@@ -239,8 +249,7 @@ public:
             const int sel = clampBand(getInt(kSel));
             auto put = [&](int i, float v) { set(i, v); };
             syncProxies(sel, put);
-            busy_ = false;
-            recomputeCurve();
+            busy_ = false;        // the saved curve picture (loaded with the parameters) already matches
         }
         else
             slot_[1 - lastAB_] = currentSlot();
@@ -486,10 +495,11 @@ private:
             }
             raw[j] = p * std::pow(10.0f, 0.1f * specTilt_[j]);                       // power, with the tilt
         }
-        for (int j = 0; j < kSpecBars; ++j)      // gentle smoothing across columns, so it reads as one shape
+        for (int j = 0; j < kSpecBars; ++j)      // smoothing across columns (1-4-6-4-1), so it reads as one soft shape
         {
-            const float a = raw[j > 0 ? j - 1 : j], b = raw[j], c = raw[j < kSpecBars - 1 ? j + 1 : j];
-            const float db = 10.0f * std::log10(std::max(0.25f * a + 0.5f * b + 0.25f * c, 1e-14f));
+            auto at = [&](int k) { return raw[k < 0 ? 0 : (k >= kSpecBars ? kSpecBars - 1 : k)]; };
+            const float sm = (at(j - 2) + 4.0f * at(j - 1) + 6.0f * at(j) + 4.0f * at(j + 1) + at(j + 2)) * (1.0f / 16.0f);
+            const float db = 10.0f * std::log10(std::max(sm, 1e-14f));
             specDb_[j] = std::max(db, specDb_[j] - specDecay_);
         }
     }
@@ -508,6 +518,12 @@ private:
             const float f = std::min(colFreq(k), 0.499f * (float)sr);
             const double sw = std::sin(3.14159265358979 * (double)f / sr);
             phi_[k] = sw * sw;
+        }
+        for (int i = 0; i < kFine; ++i)
+        {
+            const double f = std::min((double)kFMin * std::pow((double)(kFMax / kFMin), (i + 0.5) / kFine), 0.499 * sr);
+            const double sw = std::sin(3.14159265358979 * f / sr);
+            phiFine_[i] = sw * sw;
         }
     }
 
@@ -532,6 +548,29 @@ private:
             curveDb_[k] = db;
             show(kCurve0 + k, mpc::clamp(db / range, 0.0f, 1.0f));     // boost: 0 = on the 0 dB line, 1 = top
             show(kCut0 + k, mpc::clamp(-db / range, 0.0f, 1.0f));      // cut: 0 = on the 0 dB line, 1 = bottom
+        }
+        // the line: the curve at 600 points in screen pixels, then 640 dots at equal distances along it, so steep
+        // cuts and notches get as many dots as gentle slopes and the line stays unbroken
+        float px[kFine], py[kFine], len[kFine];
+        for (int i = 0; i < kFine; ++i)
+        {
+            float db = 0.0f;
+            for (int b = 0; b < kBands; ++b) if (on[b]) db += designDb(d[b], phiFine_[i]);
+            px[i] = (i + 0.5f) / kFine * kGraphW;
+            py[i] = mpc::clamp((0.5f - db / (2.0f * range)) * kGraphH, 0.0f, kGraphH);
+            len[i] = i == 0 ? 0.0f : len[i - 1] + std::hypot(px[i] - px[i - 1], py[i] - py[i - 1]);
+        }
+        const float total = len[kFine - 1];
+        int seg = 1;
+        for (int k = 0; k < kLineDots; ++k)
+        {
+            const float t = total * (k + 0.5f) / kLineDots;
+            while (seg < kFine - 1 && len[seg] < t) ++seg;
+            const float a = len[seg - 1], z = len[seg];
+            const float u = z > a ? (t - a) / (z - a) : 0.0f;
+            const float x = px[seg - 1] + (px[seg] - px[seg - 1]) * u, y = py[seg - 1] + (py[seg] - py[seg - 1]) * u;
+            show(kLineX0 + k, mpc::clamp(x / kGraphW, 0.0f, 1.0f));
+            show(kLineY0 + k, mpc::clamp(1.0f - y / kGraphH, 0.0f, 1.0f));
         }
         // each band's dot height on the graph: its gain for bells/shelves/tilt, the 0 dB line for the rest
         for (int b = 0; b < kBands; ++b)
@@ -584,6 +623,7 @@ private:
     Run run_[kBands];
     float smoothA_ = 0.1f, rampStep_ = 0.05f, outGain_ = -1.0f;
     double phi_[kCurveCols];
+    double phiFine_[kFine];
     float curveDb_[kCurveCols];
     double curveSr_ = 0.0;
     unsigned blocks_ = 0;

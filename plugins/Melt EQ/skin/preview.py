@@ -78,10 +78,13 @@ def eq(out):
     chrome(cr, "EQ")
     put(cr, "bg.jpg", 0, 0)
     for j in range(M.NSPEC):
-        meter(cr, "spec.png", N(M.P_SPEC0 + j), M.GX + j * M.SW, M.GY, M.SW, M.GH, True, 2, (0.86, 0.86, 0.90, 0.40))
+        meter(cr, "spec.png", N(M.P_SPEC0 + j), M.GX + j * M.SW, M.GY, M.SW, M.GH, True, 0, (0, 0, 0, 0))
     for c in range(M.NCOL):
-        meter(cr, "boost.png", N(M.P_CURVE0 + c), M.GX + c * M.CW, M.GY, M.CW, M.GH // 2, True, 3, (1.0, 0.84, 0.35, 1.0))
-        meter(cr, "cut.png", N(M.P_CUT0 + c), M.GX + c * M.CW, M.GY + M.GH // 2, M.CW, M.GH // 2, False, 3, (1.0, 0.84, 0.35, 1.0))
+        meter(cr, "boost.png", N(M.P_CURVE0 + c), M.GX + c * M.CW, M.GY, M.CW, M.GH // 2, True, 0, (0, 0, 0, 0))
+        meter(cr, "cut.png", N(M.P_CUT0 + c), M.GX + c * M.CW, M.GY + M.GH // 2, M.CW, M.GH // 2, False, 0, (0, 0, 0, 0))
+    for k in range(M.NLINE):
+        x = M.GX + N(M.P_LX0 + k) * M.GW; y = M.GY + (1 - N(M.P_LY0 + k)) * M.GH
+        put(cr, "ln.png", x - M.LDOT / 2, y - M.LDOT / 2)
     frame(cr, "dbscale.png", 2, N(M.P_RANGE), M.GX + M.GW - 48, M.GY, 44, M.GH)
     frame(cr, "meter.png", M.FRAMES, N(M.P_METER_L), M.MX, M.GY, M.MW // 2, M.GH)
     frame(cr, "meter.png", M.FRAMES, N(M.P_METER_R), M.MX + M.MW // 2, M.GY, M.MW // 2, M.GH)

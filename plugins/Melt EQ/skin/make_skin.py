@@ -38,7 +38,8 @@ BAND_RGB = [(1.0, 0.84, 0.25), (1.0, 0.30, 0.36), (0.30, 0.72, 1.0), (0.78, 0.42
 # graph
 GX, GY, GW, GH = 12, 60, 1200, 380
 FRAMES = 86                      # 86 x 380 px = 32680 px, under the MPC's 32767 px image limit
-NCOL, NSPEC = 120, 120
+NCOL, NSPEC = 120, 200
+NLINE, LDOT = 640, 11            # the curve line: XY-pad dots spread along the curve
 CW, SW = GW // NCOL, GW // NSPEC
 MX, MW = 1222, 20                # meters
 DOT, NODE = 22, 40               # band dot, selected node
@@ -50,7 +51,9 @@ P_BAND0 = 15
 P_CURVE0 = P_BAND0 + 42          # boost columns
 P_CUT0 = P_CURVE0 + NCOL          # cut columns
 P_SPEC0 = P_CUT0 + NCOL
-P_MARK0 = P_SPEC0 + NSPEC
+P_LX0 = P_SPEC0 + NSPEC           # line dot x
+P_LY0 = P_LX0 + NLINE             # line dot y
+P_MARK0 = P_LY0 + NLINE
 P_METER_L = P_MARK0 + 6
 P_METER_R = P_METER_L + 1
 F_ON, F_SHAPE, F_FREQ, F_GAIN, F_Q, F_SLOPE, F_PLACE = range(7)
@@ -145,6 +148,18 @@ def fill_png(path, w, h, rgb, a_far, a_near, near_bottom):
     surf.write_to_png(path)
 
 
+def line_dot(path, d):
+    """one piece of the curve line: a SOLID round core (no fade, so overlapping pieces read as one unbroken line)
+    with a faint glow outside it"""
+    surf, cr = surface(d, d)
+    c = d / 2
+    rg = cairo.RadialGradient(c, c, 3.4, c, c, c)
+    rg.add_color_stop_rgba(0.0, *GOLD, 0.30); rg.add_color_stop_rgba(1.0, *GOLD, 0.0)
+    cr.set_source(rg); cr.arc(c, c, c, 0, 2 * math.pi); cr.fill()
+    cr.set_source_rgba(1.0, 0.86, 0.34, 1.0); cr.arc(c, c, 3.6, 0, 2 * math.pi); cr.fill()
+    surf.write_to_png(path)
+
+
 def blank_png(path, w, h):
     surf, cr = surface(w, h)
     surf.write_to_png(path)
@@ -234,7 +249,7 @@ def background_eq(path):
                 cr.set_source_rgba(1, 1, 1, 0.085 if major else 0.04); cr.rectangle(int(fx(f)), GY, 1, GH); cr.fill()
     for i in range(1, 8):
         cr.set_source_rgba(1, 1, 1, 0.045); cr.rectangle(GX, int(GY + i * GH / 8), GW, 1); cr.fill()
-    cr.set_source_rgba(*GOLD, 0.30); cr.rectangle(GX, GY + GH / 2, GW, 1); cr.fill()
+    cr.set_source_rgba(*GOLD, 0.45); cr.rectangle(GX, GY + GH / 2 - 0.5, GW, 1.5); cr.fill()
     # frequency zones: alternate faint bands, a divider and a name at the top of each
     for zi, (lo, hi, name) in enumerate(ZONES):
         x0, x1 = fx(lo), fx(hi)
@@ -324,14 +339,16 @@ def build():
     params = G.load_params(os.path.join(PROJ, "build", "params.json"))
     by = {p.name: p for p in params}
     assert (by["Meter R"].index == P_METER_R and by["Boost 1"].index == P_CURVE0 and by["Cut 1"].index == P_CUT0
-            and by["Spectrum 1"].index == P_SPEC0 and by["Dot 1"].index == P_MARK0), "parameter layout changed"
+            and by["Spectrum 1"].index == P_SPEC0 and by["Line X 1"].index == P_LX0 and by["Line Y 1"].index == P_LY0
+            and by["Dot 1"].index == P_MARK0), "parameter layout changed"
 
     background_eq(os.path.join(OUT, "bg.jpg"))
     background_bands(os.path.join(OUT, "bg2.jpg"))
     fill_png(os.path.join(OUT, "boost.png"), CW, GH // 2, GOLD, 0.42, 0.10, True)
     fill_png(os.path.join(OUT, "cut.png"), CW, GH // 2, GOLD, 0.42, 0.10, False)
-    fill_png(os.path.join(OUT, "spec.png"), SW, GH, (0.78, 0.78, 0.84), 0.20, 0.03, True)
+    fill_png(os.path.join(OUT, "spec.png"), SW, GH, (0.78, 0.78, 0.84), 0.24, 0.03, True)
     blank_png(os.path.join(OUT, "blank_half.png"), CW, GH // 2)
+    line_dot(os.path.join(OUT, "ln.png"), LDOT)
     blank_png(os.path.join(OUT, "blank_full.png"), SW, GH)
     meter_strip(os.path.join(OUT, "meter.png"))
     db_scale(os.path.join(OUT, "dbscale.png"))
@@ -430,10 +447,12 @@ def build():
     # ---- EQ tab
     k1 = [img("background", 0, 0, W, H, "bg.jpg")]
     for j in range(NSPEC):       # the analyzer's shape, rising from the floor
-        k1.append(meter("spec%d" % j, GX + j * SW, GY, SW, GH, "Up", "blank_full.png", "spec.png", P_SPEC0 + j, 2, "66dcdce6"))
+        k1.append(meter("spec%d" % j, GX + j * SW, GY, SW, GH, "Up", "blank_full.png", "spec.png", P_SPEC0 + j, 1, "00000000"))
     for c in range(NCOL):        # the EQ's shape: boosts rise from the 0 dB line, cuts fall from it
-        k1.append(meter("boost%d" % c, GX + c * CW, GY, CW, GH // 2, "Up", "blank_half.png", "boost.png", P_CURVE0 + c, 3, "ffffd75a"))
-        k1.append(meter("cut%d" % c, GX + c * CW, GY + GH // 2, CW, GH // 2, "Down", "blank_half.png", "cut.png", P_CUT0 + c, 3, "ffffd75a"))
+        k1.append(meter("boost%d" % c, GX + c * CW, GY, CW, GH // 2, "Up", "blank_half.png", "boost.png", P_CURVE0 + c, 1, "00000000"))
+        k1.append(meter("cut%d" % c, GX + c * CW, GY + GH // 2, CW, GH // 2, "Down", "blank_half.png", "cut.png", P_CUT0 + c, 1, "00000000"))
+    for k in range(NLINE):       # the smooth curve line
+        k1.append(xy("line%d" % k, P_LX0 + k, P_LY0 + k, "ln.png", LDOT, None))
     k1.append(film("dbscale", GX + GW - 48, GY, 44, GH, "dbscale.png", 2, P_RANGE))
     k1.append(film("meterL", MX, GY, MW // 2, GH, "meter.png", FRAMES, P_METER_L))
     k1.append(film("meterR", MX + MW // 2, GY, MW // 2, GH, "meter.png", FRAMES, P_METER_R))
