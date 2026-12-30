@@ -1,0 +1,76 @@
+{
+    "version": 4,
+    "info": {
+        "version": 1,
+        "type": "CompleteDescription"
+    },
+    "Screen Mode Q-Links": {
+        "version": 4,
+        "map": [
+            {
+                "Tab": 1,
+                "SubTab": 1,
+                "Bank Direction": "RowTopDown",
+                "Q-Links": {
+                    "Q-Link 1": -1,
+                    "Q-Link 2": -1,
+                    "Q-Link 3": -1,
+                    "Q-Link 4": -1,
+                    "Q-Link 5": 0,
+                    "Q-Link 6": 12,
+                    "Q-Link 7": 11,
+                    "Q-Link 8": 10,
+                    "Q-Link 9": 3,
+                    "Q-Link 10": 7,
+                    "Q-Link 11": 8,
+                    "Q-Link 12": 2,
+                    "Q-Link 13": 4,
+                    "Q-Link 14": 5,
+                    "Q-Link 15": 6,
+                    "Q-Link 16": 1
+                }
+            },
+            {
+                "Tab": 2,
+                "SubTab": 1,
+                "Bank Direction": "RowTopDown",
+                "Q-Links": {
+                    "Q-Link 1": 45,
+                    "Q-Link 2": 46,
+                    "Q-Link 3": 52,
+                    "Q-Link 4": 53,
+                    "Q-Link 5": 19,
+                    "Q-Link 6": 26,
+                    "Q-Link 7": 33,
+                    "Q-Link 8": 40,
+                    "Q-Link 9": 18,
+                    "Q-Link 10": 25,
+                    "Q-Link 11": 32,
+                    "Q-Link 12": 39,
+                    "Q-Link 13": 17,
+                    "Q-Link 14": 24,
+                    "Q-Link 15": 31,
+                    "Q-Link 16": 38
+                }
+            }
+        ]
+    },
+    "Program Mode Q-Links": {
+        "Q-Link 1": 1,
+        "Q-Link 2": 2,
+        "Q-Link 3": 10,
+        "Q-Link 4": -1,
+        "Q-Link 5": 6,
+        "Q-Link 6": 8,
+        "Q-Link 7": 11,
+        "Q-Link 8": -1,
+        "Q-Link 9": 5,
+        "Q-Link 10": 7,
+        "Q-Link 11": 12,
+        "Q-Link 12": -1,
+        "Q-Link 13": 4,
+        "Q-Link 14": 3,
+        "Q-Link 15": 0,
+        "Q-Link 16": -1
+    }
+}

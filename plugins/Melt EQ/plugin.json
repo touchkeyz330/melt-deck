@@ -1,0 +1,17 @@
+{
+  "name": "Melt EQ",
+  "manufacturer": "Meltdown Empire",
+  "version": "1.0.0",
+  "format": "vst2",
+  "kind": "effect",
+  "uid": "ME0z",
+  "numInputs": 2,
+  "numOutputs": 2,
+  "category": "Effect",
+  "file32": "VST/melt-eq-arm32.so",
+  "file64": "VST/melt-eq-arm64.so",
+  "description": "Melt EQ: six-band parametric EQ with a live curve, analyzer, draggable nodes, A/B and mid/side bands.",
+  "author": "Meltdown Empire",
+  "url": "",
+  "license": "MIT"
+}
