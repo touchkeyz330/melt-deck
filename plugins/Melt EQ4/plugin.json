@@ -1,0 +1,17 @@
+{
+  "name": "Melt EQ4",
+  "manufacturer": "Meltdown Empire",
+  "version": "1.0.0",
+  "format": "vst2",
+  "kind": "effect",
+  "uid": "MB6M",
+  "numInputs": 2,
+  "numOutputs": 2,
+  "category": "Effect",
+  "file32": "VST/melt-eq4-arm32.so",
+  "file64": "VST/melt-eq4-arm64.so",
+  "description": "Melt EQ4: a gain / tone / mix effect for the MPC. Describe your plugin here.",
+  "author": "Meltdown Empire",
+  "url": "",
+  "license": "MIT"
+}
