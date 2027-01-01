@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Melt EQ4 skin, drawn from Tony's own EQ4 design: a blue brushed panel with coloured knobs, a black top bar
-and a black meter strip. The MPC / third-party logos from the mockup are NOT reproduced; the branding is Meltdown Empire.
+"""Melt EQ4 skin, drawn from Tony's own EQ4 design: a blue brushed panel with coloured knobs (panel only, no black
+frame). The MPC / third-party logos from the mockup are NOT reproduced; the branding is Meltdown Empire.
 
 Layout is specified in the mockup's own pixel space (1672 x 941) and scaled to the 1280 x 720 skin.
 Writes plugins/Melt EQ4/skins/ (copied verbatim by build.py). Run from the SDK root after a build:
@@ -22,9 +22,16 @@ import gen_ui as G  # noqa: E402
 import glasskit as K  # noqa: E402
 
 OUT = os.path.join(PROJ, "skins")
-W, H = 1280, 720
-SC = W / 1672.0
-BGHEX = "ff0b0c0e"
+OX, OY = 14, 150            # the blue panel's corner in mockup px; the skin is the panel only
+W, H = 1280, 628               # the MPC's plugin tab area
+SC = W / 1644.0
+KY = (H / SC) / 542.0          # stretch the mockup's rows apart to fill the MPC height
+
+
+def Y(y):
+    """mockup y -> stretched mockup y (rows spread to fill 628 px)"""
+    return OY + (y - OY) * KY
+BGHEX = "ff1a5fd0"
 WHITE = (0.97, 0.97, 0.97)
 A0, A1 = math.radians(135), math.radians(405)   # knob travel: 7:30 -> 4:30, 0 at 12 o'clock
 
@@ -55,6 +62,15 @@ MET_X, MET_W, MET_H = 148, 398, 34
 MET_Y = (752, 812)
 SCREWS = [(44, 52), (1630, 52), (52, 190), (1620, 190), (54, 428), (1616, 428), (50, 662), (1616, 662), (48, 868), (1630, 878),
           (488, 245), (865, 245), (672, 582), (1044, 582)]
+# spread the layout vertically; labels keep their distance to their knob row
+_ROW = {220: 330, 568: 520, 572: 520}
+BANDS = [(n, rgb, (cx, Y(cy)), lbl, (lx, Y(_ROW[ly]) - (_ROW[ly] - ly)), ic) for n, rgb, (cx, cy), lbl, (lx, ly), ic in BANDS]
+AIRG = (AIRG[0], AIRG[1], (AIRG[2][0], Y(AIRG[2][1])))
+AIRF_C = (AIRF_C[0], Y(AIRF_C[1]))
+TRIM_C = (TRIM_C[0], Y(TRIM_C[1]))
+INOUT = (INOUT[0], Y(INOUT[1]), INOUT[2], INOUT[3])
+PEAK_C, SIG_C = (PEAK_C[0], Y(PEAK_C[1])), (SIG_C[0], Y(SIG_C[1]))
+SCREWS = [(x, Y(y)) for x, y in SCREWS]
 
 
 # ---- drawing helpers --------------------------------------------------------------------------
@@ -181,8 +197,8 @@ def led_strip(path, rgb):
 def inout_png(path, on):
     w, h = S(INOUT[2]), S(INOUT[3])
     surf, cr = surface(w, h)
-    led(cr, S(122 - INOUT[0]), S(548 - INOUT[1]), S(14), (0.25, 0.95, 0.30), on)
-    bx, by, br = S(222 - INOUT[0]), S(555 - INOUT[1]), S(44)
+    led(cr, S(122 - INOUT[0]), S(48), S(14), (0.25, 0.95, 0.30), on)
+    bx, by, br = S(222 - INOUT[0]), S(55), S(44)
     for i in range(6, 0, -1):
         cr.arc(bx + 1, by + 3, br + i * 1.2, 0, 2 * math.pi); cr.set_source_rgba(0, 0, 0, 0.09); cr.fill()
     cr.arc(bx, by, br, 0, 2 * math.pi); cr.set_source_rgb(0.04, 0.04, 0.05); cr.fill()
@@ -209,72 +225,45 @@ def meter_png(path, lit):
 
 def background(path):
     surf, cr = surface(W, H, cairo.FORMAT_RGB24)
-    # black chassis
-    g = cairo.LinearGradient(0, 0, 0, H); g.add_color_stop_rgb(0, 0.10, 0.10, 0.11); g.add_color_stop_rgb(1, 0.04, 0.04, 0.05)
-    cr.set_source(g); cr.paint()
-    K.rrect(cr, 3, 3, W - 6, H - 6, 14); cr.set_source_rgba(1, 1, 1, 0.12); cr.set_line_width(2); cr.stroke()
-    # top bar: brand left, name window, brand right
-    K.rrect(cr, S(410), S(28), S(902), S(88), S(12)); cr.set_source_rgb(0.02, 0.02, 0.025); cr.fill_preserve()
-    cr.set_source_rgba(1, 1, 1, 0.10); cr.set_line_width(1.5); cr.stroke()
-    K.text(cr, "EQ4", S(455), S(92), S(48), WHITE, 1, spacing=S(1.5))
-    # blue brushed panel
-    px, py, pw, ph = (S(v) for v in PANEL)
-    K.rrect(cr, px - 2, py - 2, pw + 4, ph + 4, S(14)); cr.set_source_rgb(0.02, 0.02, 0.03); cr.fill()
-    K.rrect(cr, px, py, pw, ph, S(12))
-    g = cairo.LinearGradient(0, py, 0, py + ph)
+    g = cairo.LinearGradient(0, 0, 0, H)
     g.add_color_stop_rgb(0, 0.16, 0.50, 0.95); g.add_color_stop_rgb(0.5, 0.10, 0.42, 0.88); g.add_color_stop_rgb(1, 0.07, 0.33, 0.76)
-    cr.set_source(g); cr.fill()
-    K.rrect(cr, px, py, pw, ph, S(12)); cr.set_source_rgba(0.55, 0.78, 1.0, 0.8); cr.set_line_width(S(3)); cr.stroke()
-    # panel lettering
-    K.text(cr, "EQ4", S(38), S(265), S(56), WHITE, 1)
+    cr.set_source(g); cr.paint()
+    cr.translate(-S(OX), -S(OY))
+    K.text(cr, "EQ4", S(90), S(232), S(56), WHITE, 1)
     for name, rgb, (cx, cy), lbl, (lx, ly), icon in BANDS:
         knob_scale(cr, S(cx), S(cy), S(62 + 14), [(0.0, "5"), (0.25, "3"), (0.5, "0"), (0.75, "3"), (1.0, "5")])
         K.text(cr, lbl, S(lx), S(ly + 12), S(34), WHITE, 1, anchor="center")
         curve_icon(cr, S(lx), S(ly + 38), S(86), icon)
     cx, cy = AIRG[2]
     knob_scale(cr, S(cx), S(cy), S(76), [(0.0, "0"), (0.2, "2"), (0.4, "4"), (0.6, "6"), (0.8, "8"), (1.0, "10")])
-    K.text(cr, "AIR", S(1335), S(580), S(32), WHITE, 1, anchor="center")
-    K.text(cr, "GAIN", S(1335), S(618), S(32), WHITE, 1, anchor="center")
-    # AIR frequency selector: ticks + labels at each step
+    K.text(cr, "AIR", S(1335), S(Y(515) + 65), S(32), WHITE, 1, anchor="center")
+    K.text(cr, "GAIN", S(1335), S(Y(515) + 103), S(32), WHITE, 1, anchor="center")
     ax, ay = S(AIRF_C[0]), S(AIRF_C[1])
-    for a, s in zip(AIRF_ANG, AIRF_LBL):
+    for a, s_ in zip(AIRF_ANG, AIRF_LBL):
         r1, r2 = S(AIRF_R - 14), S(AIRF_R + 4)
         cr.set_source_rgb(*WHITE); cr.set_line_width(S(4.5))
         cr.move_to(ax + r1 * math.cos(a), ay + r1 * math.sin(a)); cr.line_to(ax + r2 * math.cos(a), ay + r2 * math.sin(a)); cr.stroke()
-        rr = S(AIRF_R + 30) if s != "OFF" else S(AIRF_R + 42)
-        K.text(cr, s, ax + rr * math.cos(a), ay + rr * math.sin(a) + S(12), S(32), WHITE, 1, anchor="center")
-    K.text(cr, "kHz", S(1594), S(316), S(32), WHITE, 1, anchor="center")
+        rr = S(AIRF_R + 30) if s_ != "OFF" else S(AIRF_R + 42)
+        K.text(cr, s_, ax + rr * math.cos(a), ay + rr * math.sin(a) + S(12), S(32), WHITE, 1, anchor="center")
+    K.text(cr, "kHz", S(1594), S(Y(330) - 14), S(32), WHITE, 1, anchor="center")
     cr.set_source_rgb(*WHITE); cr.set_line_width(S(5)); cr.set_line_cap(cairo.LINE_CAP_ROUND)
-    cr.move_to(S(1558), S(345)); cr.line_to(S(1580), S(345)); cr.curve_to(S(1590), S(345), S(1594), S(333), S(1604), S(333)); cr.line_to(S(1628), S(333)); cr.stroke()
-    K.text(cr, "AIR", S(1508), S(375), S(34), WHITE, 1, anchor="center")
-    K.text(cr, "IN/OUT", S(122), S(607), S(28), WHITE, 1, anchor="center")
-    K.text(cr, "PEAK", S(1443), S(518), S(32), WHITE, 1, anchor="center")
-    K.text(cr, "SIGNAL", S(1450), S(622), S(32), WHITE, 1, anchor="center")
-    K.text(cr, "LEVEL", S(1600), S(502), S(28), WHITE, 1, anchor="center")
-    K.text(cr, "TRIM", S(1600), S(532), S(28), WHITE, 1, anchor="center")
-    # bottom strip: meters, name display, brand
-    K.rrect(cr, S(14), S(712), S(1644), S(210), S(12)); cr.set_source_rgb(0.06, 0.06, 0.07); cr.fill()
-    K.rrect(cr, S(60), S(730), S(1156), S(145), S(10)); cr.set_source_rgb(0.02, 0.02, 0.025); cr.fill_preserve()
-    cr.set_source_rgba(1, 1, 1, 0.08); cr.set_line_width(1.2); cr.stroke()
-    K.text(cr, "IN", S(108), S(783), S(26), WHITE, 1, anchor="center")
-    K.text(cr, "OUT", S(112), S(843), S(26), WHITE, 1, anchor="center")
-    for xx in (585, 1086):
-        cr.set_source_rgba(1, 1, 1, 0.18); cr.rectangle(S(xx), S(745), 1.5, S(115)); cr.fill()
-    K.text(cr, "EQ4", S(836), S(812), S(52), WHITE, 1, anchor="center", spacing=S(1.5))
-    chrome_text(cr, "EQ4", S(1448), S(840), S(104), anchor="center", spacing=S(6))
+    cr.move_to(S(1558), S(Y(330) + 15)); cr.line_to(S(1580), S(Y(330) + 15)); cr.curve_to(S(1590), S(Y(330) + 15), S(1594), S(Y(330) + 3), S(1604), S(Y(330) + 3)); cr.line_to(S(1628), S(Y(330) + 3)); cr.stroke()
+    K.text(cr, "AIR", S(1508), S(Y(330) + 45), S(34), WHITE, 1, anchor="center")
+    K.text(cr, "IN/OUT", S(122), S(Y(500) + 107), S(28), WHITE, 1, anchor="center")
+    K.text(cr, "PEAK", S(1443), S(Y(455) + 63), S(32), WHITE, 1, anchor="center")
+    K.text(cr, "SIGNAL", S(1450), S(Y(555) + 67), S(32), WHITE, 1, anchor="center")
+    K.text(cr, "LEVEL", S(1600), S(Y(515) - 13), S(28), WHITE, 1, anchor="center")
+    K.text(cr, "TRIM", S(1600), S(Y(515) + 17), S(28), WHITE, 1, anchor="center")
     for x, y in SCREWS:
-        screw(cr, S(x), S(y), S(22))
+        if OY < y < OY + 542 * KY:
+            screw(cr, S(x), S(y), S(22))
     surf.write_to_png(path + ".tmp.png")
     img = cv2.imread(path + ".tmp.png"); os.remove(path + ".tmp.png")
-    # brushed texture on the blue panel only
     rng = np.random.default_rng(7)
-    streak = rng.normal(0, 1, (img.shape[0], 1, 1)).astype(np.float32)
-    streak = cv2.GaussianBlur(streak[:, :, 0], (1, 5), 0).reshape(-1, 1, 1) * 5.0
+    streak = rng.normal(0, 1, (img.shape[0], 1)).astype(np.float32)
+    streak = cv2.GaussianBlur(streak, (1, 5), 0).reshape(-1, 1, 1) * 5.0
     fine = cv2.blur(rng.normal(0, 6, img.shape).astype(np.float32), (41, 1))
-    mask = np.zeros(img.shape[:2], np.float32)
-    x0, y0, x1, y1 = int(S(PANEL[0])), int(S(PANEL[1])), int(S(PANEL[0] + PANEL[2])), int(S(PANEL[1] + PANEL[3]))
-    mask[y0:y1, x0:x1] = 1.0
-    out = img.astype(np.float32) + (streak + fine) * mask[..., None] + rng.normal(0, 1.2, img.shape)
+    out = img.astype(np.float32) + streak + fine + rng.normal(0, 1.2, img.shape)
     cv2.imwrite(path, np.clip(out, 0, 255).astype(np.uint8), [cv2.IMWRITE_JPEG_QUALITY, 93])
 
 
@@ -303,8 +292,6 @@ def build():
         inout_png(os.path.join(OUT, "inout_%s.png" % ("on" if on else "off")), on)
     ld = led_strip(os.path.join(OUT, "led_peak.png"), (1.0, 0.15, 0.10))
     led_strip(os.path.join(OUT, "led_sig.png"), (0.25, 0.95, 0.30))
-    meter_png(os.path.join(OUT, "meter_on.png"), True)
-    meter_png(os.path.join(OUT, "meter_off.png"), False)
 
     defs = [("knob overlay", G.overlay_component("KnobOverlay", G.knob_overlay_data(False), BGHEX)),
             ("knob overlay bipolar", G.overlay_component("KnobOverlay", G.knob_overlay_data(True), BGHEX)),
@@ -320,16 +307,16 @@ def build():
                  "0 0 %d %d" % (W, H), "No", "Show", "Always")]
     for name, (f, size, c, frames) in knobs.items():
         k.append(G.entry(name, "def " + name, G.obj(("version", 1), ("handleName", "Data")),
-                         "%d %d %d %d" % (round(S(c[0]) - size / 2), round(S(c[1]) - size / 2), size, size),
+                         "%d %d %d %d" % (round(S(c[0] - OX) - size / 2), round(S(c[1] - OY) - size / 2), size, size),
                          "Yes", "Hide", "Always", remap=[("Data", by[name].handle)]))
     k.append(G.entry("In", "Button", G.button_data("inout_on.png", "inout_off.png", 1, 1),
-                     "%d %d %d %d" % (S(INOUT[0]), S(INOUT[1]), S(INOUT[2]), S(INOUT[3])),
+                     "%d %d %d %d" % (S(INOUT[0] - OX), S(INOUT[1] - OY), S(INOUT[2]), S(INOUT[3])),
                      "No", "Hide", "Always", remap=[("Data", by["In"].handle)]))
 
     def film(name, c, file, param):
         return G.entry(name, "Image", G.obj(("version", 2), ("imageType", "FilmStrip"), ("colour", "0"), ("image", file),
                                             ("numFrames", 2), ("handleName", "Data")),
-                       "%d %d %d %d" % (round(S(c[0]) - ld / 2), round(S(c[1]) - ld / 2), ld, ld), "No", "Show", "Always",
+                       "%d %d %d %d" % (round(S(c[0] - OX) - ld / 2), round(S(c[1] - OY) - ld / 2), ld, ld), "No", "Show", "Always",
                        remap=[("Data", "Parameter %d" % param)])
 
     def meter(name, y, param):
@@ -342,16 +329,14 @@ def build():
 
     k.append(film("peak", PEAK_C, "led_peak.png", by["Peak"].index))
     k.append(film("signal", SIG_C, "led_sig.png", by["Signal"].index))
-    k.append(meter("meterIn", MET_Y[0], by["Meter In"].index))
-    k.append(meter("meterOut", MET_Y[1], by["Meter Out"].index))
 
     repl = [G.obj(("key", by["Air Freq"].handle), ("value", list(by["Air Freq"].choices)))]
     q = [(13, ["Sub", "40 Hz", "160 Hz", "650 Hz"]), (9, ["2.5 kHz", "Air Gain", "Air Freq", "Level Trim"]), (5, ["In"])]
     tabs = [G.obj(("version", 1), ("tabName", "EQ4"), ("fnKeyIndex", 0), ("fnKeySubIndex", 0),
                   ("componentDefinition", G.component_definition([], k, BGHEX)),
-                  ("qlinkBoundsData", ["%d %d %d %d" % (S(120), S(160), S(1000), S(520)),
-                                       "%d %d %d %d" % (S(1080), S(160), S(570), S(520)),
-                                       "%d %d %d %d" % (S(60), S(490), S(240), S(140))]))]
+                  ("qlinkBoundsData", ["%d %d %d %d" % (S(120 - OX), 8, S(1000), H - 16),
+                                       "%d %d %d %d" % (S(1080 - OX), 8, S(570), H - 16),
+                                       "%d %d %d %d" % (S(60 - OX), S(Y(500) - OY) - 10, S(240), S(140))]))]
     page = G.obj(("version", 1),
                  ("componentDefinitions", G.obj(("version", 2), ("importFiles", []),
                                                 ("localComponentDefinitions", [G.obj(("key", a), ("value", b)) for a, b in defs]))),

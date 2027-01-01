@@ -15,7 +15,7 @@ A six-band tone-shaping EQ for the Akai MPC (insert effect), by Meltdown Empire.
 | **AIR GAIN** | 0 to 10, which gives 0 to +15 dB of smooth top-end lift |
 | **IN / OUT** | Compare with the dry sound. It crossfades, so it doesn't click |
 | **LEVEL TRIM** | ±12 dB output level |
-| IN / OUT meters, PEAK, SIGNAL | PEAK lights near 0 dBFS; SIGNAL lights when audio is present |
+| PEAK, SIGNAL | PEAK lights near 0 dBFS; SIGNAL lights when audio is present |
 
 Changing any knob or AIR setting while audio plays glides smoothly, with no zipper noise or clicks. The 20k and 40k AIR settings still act on what you can hear: they tilt the very top in, even at 44.1/48 kHz.
 
