@@ -214,12 +214,9 @@ def background(path):
     cr.set_source(g); cr.paint()
     K.rrect(cr, 3, 3, W - 6, H - 6, 14); cr.set_source_rgba(1, 1, 1, 0.12); cr.set_line_width(2); cr.stroke()
     # top bar: brand left, name window, brand right
-    chrome_text(cr, "MELT", S(135), S(101), S(80), spacing=S(4))
     K.rrect(cr, S(410), S(28), S(902), S(88), S(12)); cr.set_source_rgb(0.02, 0.02, 0.025); cr.fill_preserve()
     cr.set_source_rgba(1, 1, 1, 0.10); cr.set_line_width(1.5); cr.stroke()
-    K.text(cr, "MELT EQ4", S(455), S(92), S(48), WHITE, 1, spacing=S(1.5))
-    K.text(cr, "MELTDOWN", S(1590), S(80), S(44), WHITE, 1, anchor="right", spacing=S(1))
-    K.text(cr, "EMPIRE", S(1590), S(108), S(26), (1.0, 0.45, 0.12), 1, anchor="right", spacing=S(6))
+    K.text(cr, "EQ4", S(455), S(92), S(48), WHITE, 1, spacing=S(1.5))
     # blue brushed panel
     px, py, pw, ph = (S(v) for v in PANEL)
     K.rrect(cr, px - 2, py - 2, pw + 4, ph + 4, S(14)); cr.set_source_rgb(0.02, 0.02, 0.03); cr.fill()
@@ -263,9 +260,7 @@ def background(path):
     K.text(cr, "OUT", S(112), S(843), S(26), WHITE, 1, anchor="center")
     for xx in (585, 1086):
         cr.set_source_rgba(1, 1, 1, 0.18); cr.rectangle(S(xx), S(745), 1.5, S(115)); cr.fill()
-    K.text(cr, "MELT EQ4", S(836), S(792), S(40), WHITE, 1, anchor="center", spacing=S(1.5))
-    cr.set_source_rgba(1, 1, 1, 0.5); cr.rectangle(S(620), S(808), S(432), 1.5); cr.fill()
-    K.text(cr, "MELTDOWN EMPIRE", S(836), S(846), S(26), (0.80, 0.80, 0.82), 1, anchor="center", spacing=S(3))
+    K.text(cr, "EQ4", S(836), S(812), S(52), WHITE, 1, anchor="center", spacing=S(1.5))
     chrome_text(cr, "EQ4", S(1448), S(840), S(104), anchor="center", spacing=S(6))
     for x, y in SCREWS:
         screw(cr, S(x), S(y), S(22))
