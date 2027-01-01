@@ -13,6 +13,7 @@ import sys
 
 import cv2
 import numpy as np
+from PIL import Image
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PROJ = os.path.dirname(HERE)
@@ -39,9 +40,10 @@ def deg_range(a0, a1, n):
     return [math.radians(a0 + (a1 - a0) * i / (n - 1)) for i in range(n)]
 
 
-BAND_ANG = deg_range(120, 420, 127)      # 0 dB at 12 o'clock, "3" at 9 / 3 o'clock, "5" near the bottom
+NF = 101                                 # knob positions (frames)
+BAND_ANG = deg_range(120, 420, NF)      # 0 dB at 12 o'clock, "3" at 9 / 3 o'clock, "5" near the bottom
 KNOBSPEC = {n: (BAND_ANG, (245, 245, 245)) for n in ("Sub", "160 Hz", "2.5 kHz", "40 Hz", "650 Hz")}
-KNOBSPEC["Air Gain"] = (deg_range(115, 435, 127), (15, 15, 15))
+KNOBSPEC["Air Gain"] = (deg_range(115, 435, NF), (15, 15, 15))
 KNOBSPEC["Air Freq"] = ([math.radians(d) for d in P.AIRF_DEG], (245, 245, 245))
 TRIM_C, TRIM_R = (1530, 516), 27
 PEAK_C, SIG_C = (1443, 454), (1443, 555)
@@ -91,6 +93,12 @@ def led_frames(panel, c, col):
     return strip, x0, y0, d
 
 
+def save_strip(path, bgra):
+    """palette PNG (256 colours + alpha) keeps the knob strips small"""
+    im = Image.fromarray(cv2.cvtColor(bgra, cv2.COLOR_BGRA2RGBA), "RGBA")
+    im.quantize(256, method=Image.Quantize.FASTOCTREE, dither=Image.Dither.NONE).save(path, optimize=True)
+
+
 def build():
     os.makedirs(OUT, exist_ok=True)
     for f in os.listdir(OUT):
@@ -108,13 +116,13 @@ def build():
         cap = src[py - P.KNOB_R:py + P.KNOB_R, px - P.KNOB_R:px + P.KNOB_R]
         strip, size = knob_frames(cap, angles, col, P.KNOB_R)
         fn = "k_%s.png" % name.replace(" ", "").replace(".", "")
-        cv2.imwrite(os.path.join(OUT, fn), strip)
+        save_strip(os.path.join(OUT, fn), strip)
         knobs[name] = (fn, size, (cx, cy), len(angles))
     px, py = TRIM_C[0] - P.X0, TRIM_C[1] - P.Y0 + P.TOP
     cap = src[py - TRIM_R:py + TRIM_R, px - TRIM_R:px + TRIM_R]
-    strip, size = knob_frames(cap, deg_range(135, 405, 127), (25, 45, 70), TRIM_R, cap_frac=0.62, width_frac=0.07)
-    cv2.imwrite(os.path.join(OUT, "k_trim.png"), strip)
-    knobs["Level Trim"] = ("k_trim.png", size, TRIM_C, 127)
+    strip, size = knob_frames(cap, deg_range(135, 405, NF), (25, 45, 70), TRIM_R, cap_frac=0.62, width_frac=0.07)
+    save_strip(os.path.join(OUT, "k_trim.png"), strip)
+    knobs["Level Trim"] = ("k_trim.png", size, TRIM_C, NF)
 
     leds = {}
     for name, c, col in (("peak", PEAK_C, (40, 40, 255)), ("signal", SIG_C, (70, 240, 70))):

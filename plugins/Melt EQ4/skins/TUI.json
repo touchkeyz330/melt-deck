@@ -268,7 +268,7 @@
                                         "version": 2,
                                         "knobType": "FilmStrip",
                                         "filmStrip": "k_Sub.png",
-                                        "numFrames": 127,
+                                        "numFrames": 101,
                                         "invert": false,
                                         "handleName": "Data"
                                     }
@@ -369,7 +369,7 @@
                                         "version": 2,
                                         "knobType": "FilmStrip",
                                         "filmStrip": "k_160Hz.png",
-                                        "numFrames": 127,
+                                        "numFrames": 101,
                                         "invert": false,
                                         "handleName": "Data"
                                     }
@@ -470,7 +470,7 @@
                                         "version": 2,
                                         "knobType": "FilmStrip",
                                         "filmStrip": "k_25kHz.png",
-                                        "numFrames": 127,
+                                        "numFrames": 101,
                                         "invert": false,
                                         "handleName": "Data"
                                     }
@@ -571,7 +571,7 @@
                                         "version": 2,
                                         "knobType": "FilmStrip",
                                         "filmStrip": "k_40Hz.png",
-                                        "numFrames": 127,
+                                        "numFrames": 101,
                                         "invert": false,
                                         "handleName": "Data"
                                     }
@@ -672,7 +672,7 @@
                                         "version": 2,
                                         "knobType": "FilmStrip",
                                         "filmStrip": "k_650Hz.png",
-                                        "numFrames": 127,
+                                        "numFrames": 101,
                                         "invert": false,
                                         "handleName": "Data"
                                     }
@@ -773,7 +773,7 @@
                                         "version": 2,
                                         "knobType": "FilmStrip",
                                         "filmStrip": "k_AirGain.png",
-                                        "numFrames": 127,
+                                        "numFrames": 101,
                                         "invert": false,
                                         "handleName": "Data"
                                     }
@@ -975,7 +975,7 @@
                                         "version": 2,
                                         "knobType": "FilmStrip",
                                         "filmStrip": "k_trim.png",
-                                        "numFrames": 127,
+                                        "numFrames": 101,
                                         "invert": false,
                                         "handleName": "Data"
                                     }
